@@ -683,7 +683,7 @@ export default {
 
           stmt(`
             INSERT INTO poll_options (poll_id, title)
-            SELECT last_insert_rowid(), value
+            SELECT (SELECT MAX(id) FROM polls), value
             FROM json_each(?)
           `, JSON.stringify(options))
         ]);
