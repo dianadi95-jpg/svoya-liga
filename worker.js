@@ -17,6 +17,7 @@ async function hmac(key, message) {
     false,
     ["sign"]
   );
+
   return new Uint8Array(
     await crypto.subtle.sign(
       "HMAC",
@@ -50,7 +51,7 @@ async function verifyTelegram(initData, token) {
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
 
-const secret = await hmac("WebAppData", token.trim());
+  const secret = await hmac("WebAppData", token.trim());
   const signature = await hmac(secret, data);
 
   let difference = 0;
@@ -60,9 +61,7 @@ const secret = await hmac("WebAppData", token.trim());
       parseInt(hash.slice(i * 2, i * 2 + 2), 16);
   }
 
-  if (difference !== 0) {
-  throw new Error("Telegram signature mismatch");
-}
+  if (difference !== 0) return null;
 
   try {
     const user = JSON.parse(params.get("user"));
@@ -85,6 +84,30 @@ export default {
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
           auth: true
+        });
+      }
+
+      if (url.pathname === "/api/checkbot") {
+        if (!env.BOT_TOKEN) {
+          return json({
+            ok: false,
+            error: "Token missing"
+          });
+        }
+
+        const response = await fetch(
+          "https://api.telegram.org/bot" +
+          env.BOT_TOKEN.trim() + "/getMe"
+        );
+
+        const result = await response.json();
+
+        return json({
+          ok: result.ok === true,
+          username: result.result?.username || null,
+          correct_bot:
+            result.result?.username?.toLowerCase() ===
+            "svoyaligasundaybot"
         });
       }
 
@@ -153,9 +176,7 @@ export default {
     } catch (error) {
       return json({
         success: false,
-        error: error.message === "Telegram signature mismatch"
-  ? "Подпись Telegram не совпадает"
-  : "Ошибка сервера"
+        error: "Ошибка сервера"
       }, 500);
     }
   }
