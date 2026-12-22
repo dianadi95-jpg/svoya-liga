@@ -272,6 +272,76 @@ refresh();
 
 </script>
 
+
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+<script>
+
+async function connectTelegram() {
+
+  const tg = window.Telegram?.WebApp;
+
+  if (!tg || !tg.initData) {
+
+    return;
+
+  }
+
+  tg.ready();
+
+  tg.expand();
+
+  try {
+
+    const response = await fetch('/api/auth', {
+
+      method: 'POST',
+
+      headers: {
+
+        'Content-Type': 'application/json'
+
+      },
+
+      body: JSON.stringify({
+
+        initData: tg.initData
+
+      })
+
+    });
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success) {
+
+      throw new Error(data.error || 'Ошибка входа');
+
+    }
+
+    window.currentUser = data.user;
+
+    document.getElementById('welcome').textContent =
+
+      'Привет, ' +
+
+      (data.user.game_nickname ||
+
+       data.user.first_name ||
+
+       'игрок') + '!';
+
+  } catch (error) {
+
+    alert('Ошибка авторизации: ' + error.message);
+
+  }
+
+}
+
+connectTelegram();
+
+</script>
 </body>
 
 </html>
