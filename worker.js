@@ -1,3 +1,4 @@
+
 function json(data, status = 200) {
   return Response.json(data, {
     status,
@@ -10,6 +11,7 @@ function json(data, status = 200) {
 
 async function hmac(key, message) {
   const encoder = new TextEncoder();
+
   const cryptoKey = await crypto.subtle.importKey(
     "raw",
     typeof key === "string" ? encoder.encode(key) : key,
@@ -33,17 +35,23 @@ async function verifyTelegram(initData, token) {
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
 
-  if (!hash || !/^[a-f0-9]{64}$/.test(hash)) return null;
+  if (!hash || !/^[a-f0-9]{64}$/.test(hash)) {
+    return null;
+  }
 
   params.delete("hash");
 
   const authDate = Number(params.get("auth_date"));
   const now = Math.floor(Date.now() / 1000);
 
-  if (!Number.isFinite(authDate) ||
-      authDate <= 0 ||
-      authDate > now + 60 ||
-      now - authDate > 3600) return null;
+  if (
+    !Number.isFinite(authDate) ||
+    authDate <= 0 ||
+    authDate > now + 60 ||
+    now - authDate > 3600
+  ) {
+    return null;
+  }
 
   params.sort();
 
@@ -51,7 +59,11 @@ async function verifyTelegram(initData, token) {
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
 
-  const secret = await hmac("WebAppData", token.trim());
+  const secret = await hmac(
+    "WebAppData",
+    token.trim()
+  );
+
   const signature = await hmac(secret, data);
 
   let difference = 0;
@@ -65,8 +77,10 @@ async function verifyTelegram(initData, token) {
 
   try {
     const user = JSON.parse(params.get("user"));
+
     return Number.isSafeInteger(user?.id) &&
       user.id > 0 ? user : null;
+
   } catch {
     return null;
   }
@@ -77,6 +91,7 @@ export default {
     const url = new URL(request.url);
 
     try {
+
       if (url.pathname === "/api/health") {
         return json({
           app: "Своя лига",
@@ -88,6 +103,7 @@ export default {
       }
 
       if (url.pathname === "/api/checkbot") {
+
         if (!env.BOT_TOKEN) {
           return json({
             ok: false,
@@ -95,15 +111,38 @@ export default {
           });
         }
 
+        const token = env.BOT_TOKEN.trim();
+
+        const validFormat =
+          /^\d+:[A-Za-z0-9_-]+$/.test(token);
+
+        if (!validFormat) {
+          return json({
+            ok: false,
+            error: "Invalid token format"
+          });
+        }
+
         const response = await fetch(
           "https://api.telegram.org/bot" +
-          env.BOT_TOKEN.trim() + "/getMe"
+          token + "/getMe"
         );
 
         const result = await response.json();
 
         return json({
           ok: result.ok === true,
+          http_status: response.status,
+          error_code: result.error_code || null,
+          description: result.ok
+            ? null
+            : ({
+                400: "Bad Request",
+                401: "Unauthorized",
+                403: "Forbidden",
+                404: "Not Found",
+                429: "Too Many Requests"
+              }[result.error_code] || "Telegram API error"),
           username: result.result?.username || null,
           correct_bot:
             result.result?.username?.toLowerCase() ===
@@ -112,16 +151,20 @@ export default {
       }
 
       if (url.pathname === "/api/auth") {
+
         if (request.method !== "POST") {
           return json({
             error: "Method not allowed"
           }, 405);
         }
 
-        const body = await request.json().catch(() => null);
+        const body = await request.json()
+          .catch(() => null);
 
-        if (typeof body?.initData !== "string" ||
-            body.initData.length > 16384) {
+        if (
+          typeof body?.initData !== "string" ||
+          body.initData.length > 16384
+        ) {
           return json({
             error: "Invalid request"
           }, 400);
@@ -157,7 +200,9 @@ export default {
         const profile = await env.DB.prepare(`
           SELECT * FROM users
           WHERE telegram_id = ?
-        `).bind(String(user.id)).first();
+        `).bind(
+          String(user.id)
+        ).first();
 
         return json({
           success: true,
