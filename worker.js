@@ -6,7 +6,13 @@ export default {
       return Response.json({
         app: "Своя лига",
         status: "ok",
-        database: Boolean(env.DB)
+        database: Boolean(env.DB),
+        bot: Boolean(env.BOT_TOKEN)
+      }, {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store"
+        }
       });
     }
 
