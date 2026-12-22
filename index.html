@@ -272,11 +272,41 @@ margin:12px 0;
 
 }
 
-.check input{width:20px;margin:0}
+.check input{
+
+width:20px;
+
+min-width:20px;
+
+height:20px;
+
+margin:0;
+
+accent-color:var(--pink);
+
+}
 
 details{margin:10px 0}
 
 summary{color:var(--pink);cursor:pointer;padding:8px 0}
+
+.rules-box{
+
+background:#21142f;
+
+border:1px solid var(--border);
+
+border-radius:14px;
+
+padding:12px;
+
+margin:14px 0;
+
+}
+
+.rules-box p{font-size:14px;margin:8px 0}
+
+#generalRules,#partyRules{min-height:240px}
 
 </style>
 
@@ -347,6 +377,8 @@ let busy = false;
 let toastTimer;
 
 let viewVersion = 0;
+
+let generalRules = '';
 
 const $ = id => document.getElementById(id);
 
@@ -515,6 +547,24 @@ return '<span class="tag '+(
 ?'green':'yellow'
 
 )+'">'+esc(statusText(status))+'</span>';
+
+}
+
+function voteWord(value){
+
+const n=Math.abs(Number(value));
+
+const last=n%10;
+
+const lastTwo=n%100;
+
+if(lastTwo>=11 && lastTwo<=14)return 'голосов';
+
+if(last===1)return 'голос';
+
+if(last>=2 && last<=4)return 'голоса';
+
+return 'голосов';
 
 }
 
@@ -718,10 +768,6 @@ statusBadge(me.verification_status)+
 
 '<input id="gameTag" maxlength="80" value="'+esc(me.game_tag)+'" placeholder="Игровой тег">'+
 
-'<label>День рождения (необязательно)</label>'+
-
-'<input type="date" id="birthday" value="'+esc(me.birthday)+'">'+
-
 '<button onclick="saveProfile()">Сохранить профиль</button>'+
 
 verificationInfo(me.verification_status)
@@ -756,10 +802,6 @@ html+=card(
 
 '<input id="friendTag" maxlength="80" placeholder="Тег друга">'+
 
-'<label>День рождения (необязательно)</label>'+
-
-'<input id="friendBirthday" type="date">'+
-
 '<button onclick="addFriend()">Добавить</button>'
 
 );
@@ -786,9 +828,7 @@ act('profile/save',{
 
 game_nickname:val('nickname'),
 
-game_tag:val('gameTag'),
-
-birthday:val('birthday')
+game_tag:val('gameTag')
 
 },'Профиль сохранён 💗');
 
@@ -800,9 +840,7 @@ act('friends/add',{
 
 game_nickname:val('friendNick'),
 
-game_tag:val('friendTag'),
-
-birthday:val('friendBirthday')
+game_tag:val('friendTag')
 
 },'Друг добавлен');
 
@@ -814,7 +852,9 @@ async function renderEvents(){
 
 const [d,profile]=await Promise.all([
 
-api('parties'),api('profile')
+api('parties'),
+
+api('profile')
 
 ]);
 
@@ -832,7 +872,9 @@ return html+empty('Пока нет запланированных меропри
 
 for(const p of d.parties){
 
-const bookings=d.bookings.filter(b=>b.party_id===p.id);
+const bookings=d.bookings.filter(b=>
+
+Number(b.party_id)===Number(p.id));
 
 const main=bookings.filter(b=>
 
@@ -846,6 +888,64 @@ const open=p.status==='open' &&
 
 new Date(p.start_at).getTime()>Date.now();
 
+const blocked=new Set(
+
+(d.blockedPlayers || [])
+
+.filter(b=>Number(b.party_id)===Number(p.id))
+
+.map(b=>Number(b.player_id))
+
+);
+
+for(const b of mine){
+
+if(b.my_player_id!==null &&
+
+b.my_player_id!==undefined){
+
+blocked.add(Number(b.my_player_id));
+
+}
+
+}
+
+const available=[];
+
+if(me.game_nickname &&
+
+me.game_tag &&
+
+!blocked.has(0)){
+
+available.push({
+
+id:0,
+
+name:'Себя — '+me.game_nickname
+
+});
+
+}
+
+for(const f of friends){
+
+if(f.verification_status==='approved' &&
+
+!blocked.has(Number(f.id))){
+
+available.push({
+
+id:f.id,
+
+name:f.game_nickname
+
+});
+
+}
+
+}
+
 let content=
 
 statusBadge(open?'open':p.status==='open'?'closed':p.status)+
@@ -856,7 +956,7 @@ statusBadge(open?'open':p.status==='open'?'closed':p.status)+
 
 '\n📍 '+esc(p.location || 'Уточняется')+
 
-'\n💎 Награда: '+esc(p.reward)+
+'\n💎 Вход: '+esc(p.reward)+' руб.'+
 
 '\n👥 Места: '+main.length+' / '+p.capacity+'</p>'+
 
@@ -868,7 +968,7 @@ Math.min(100,100*main.length/p.capacity)+'%"></i></div>'+
 
 if(p.rules){
 
-content+='<details><summary>Правила мероприятия</summary><p>'+
+content+='<details><summary>📋 Правила мероприятия</summary><p>'+
 
 esc(p.rules)+'</p></details>';
 
@@ -928,23 +1028,49 @@ content+='</div>';
 
 if(open && mine.length<3){
 
-if(me.verification_status==='approved'){
+if(me.verification_status!=='approved'){
 
-content+='<label>Кого записываем?</label>'+
+content+='<p>Для записи необходимо пройти верификацию.</p>'+
+
+'<button class="secondary" onclick="show(\'profile\')">Пройти проверку</button>';
+
+}else if(!available.length){
+
+content+='<p class="green">✓ Нет доступных игроков для записи. Возможно, все уже записаны.</p>'+
+
+'<button class="secondary" onclick="show(\'profile\')">Мои друзья</button>';
+
+}else{
+
+content+='<h3>Запись на мероприятие</h3>'+
+
+'<label>Кого записываем?</label>'+
 
 '<select id="player'+p.id+'">'+
 
-'<option value="0">Себя — '+esc(me.game_nickname)+'</option>'+
+available.map(a=>
 
-friends.filter(f=>f.verification_status==='approved')
+'<option value="'+a.id+'">'+esc(a.name)+'</option>'
 
-.map(f=>'<option value="'+f.id+'">'+
-
-esc(f.game_nickname)+'</option>').join('')+
+).join('')+
 
 '</select>'+
 
-'<label class="check"><input type="checkbox" id="rules'+p.id+'">Я ознакомился с правилами мероприятия и принимаю их.</label>'+
+'<div class="rules-box">'+
+
+'<h3>📋 Правила участия</h3>'+
+
+'<p>'+esc(p.rules || 'Для этого мероприятия отдельные правила не указаны.')+'</p>'+
+
+'</div>'+
+
+'<label class="check">'+
+
+'<input type="checkbox" id="rules'+p.id+'">'+
+
+'Я ознакомился с правилами мероприятия и принимаю их.'+
+
+'</label>'+
 
 '<button onclick="book('+p.id+','+p.rules_version+')">'+
 
@@ -952,13 +1078,11 @@ esc(f.game_nickname)+'</option>').join('')+
 
 '</button>';
 
-}else{
-
-content+='<p>Для записи необходимо пройти верификацию.</p>'+
-
-'<button class="secondary" onclick="show(\'profile\')">Пройти проверку</button>';
-
 }
+
+}else if(open && mine.length>=3){
+
+content+='<p class="muted">Достигнут лимит: 3 записи на мероприятие.</p>';
 
 }
 
@@ -972,7 +1096,19 @@ return html;
 
 function book(id,version){
 
-if(!$('rules'+id).checked){
+const checkbox=$('rules'+id);
+
+const player=$('player'+id);
+
+if(!player){
+
+notify('Нет доступных игроков');
+
+return;
+
+}
+
+if(!checkbox?.checked){
 
 notify('Необходимо принять правила');
 
@@ -984,7 +1120,7 @@ act('parties/book',{
 
 party_id:id,
 
-friend_id:Number(val('player'+id)),
+friend_id:Number(player.value),
 
 rules_accepted:true,
 
@@ -998,7 +1134,11 @@ function cancelBooking(id){
 
 if(confirm('Отменить запись этого игрока?')){
 
-act('parties/cancel',{booking_id:id},'Запись отменена');
+act('parties/cancel',{
+
+booking_id:id
+
+},'Запись отменена');
 
 }
 
@@ -1006,7 +1146,11 @@ act('parties/cancel',{booking_id:id},'Запись отменена');
 
 function confirmBooking(id){
 
-act('parties/confirm',{booking_id:id},'Участие подтверждено');
+act('parties/confirm',{
+
+booking_id:id
+
+},'Участие подтверждено');
 
 }
 
@@ -1018,7 +1162,11 @@ const d=await api('polls');
 
 let html='<h2>📊 Голосования</h2>';
 
-if(!d.polls.length)return html+empty('Пока нет голосований.');
+if(!d.polls.length){
+
+return html+empty('Пока нет голосований.');
+
+}
 
 for(const p of d.polls){
 
@@ -1042,7 +1190,7 @@ content+='<div class="line"><b>'+esc(o.title)+
 
 (voted?.option_id===o.id?' ✓':'')+'</b>'+
 
-'<p class="muted">'+o.votes+' голосов · '+percent+'%</p>'+
+'<p class="muted">'+o.votes+' '+voteWord(o.votes)+' · '+percent+'%</p>'+
 
 '<div class="bar"><i style="width:'+percent+'%"></i></div>';
 
@@ -1166,11 +1314,15 @@ if(u.protocol==='https:')link=u.href;
 
 }catch{}
 
-html+=card('<h3>'+esc(c.icon)+' '+esc(c.title)+'</h3>'+
+html+=card(
+
+'<h3>'+esc(c.icon)+' '+esc(c.title)+'</h3>'+
 
 '<p>'+esc(c.description)+'</p>'+
 
-(link?'<a href="'+esc(link)+'">Открыть чат</a>':''));
+(link?'<a href="'+esc(link)+'">Открыть чат</a>':'')
+
+);
 
 }
 
@@ -1186,9 +1338,13 @@ return html;
 
 async function renderAdmin(){
 
-if(me?.role!=='admin')throw new Error('Нет доступа');
+if(me?.role!=='admin'){
 
-const [users,events,polls,home]=await Promise.all([
+throw new Error('Нет доступа');
+
+}
+
+const [users,events,polls,home,rulesData]=await Promise.all([
 
 api('admin/users'),
 
@@ -1196,13 +1352,43 @@ api('parties'),
 
 api('polls'),
 
-api('home')
+api('home'),
+
+api('admin/rules')
 
 ]);
+
+generalRules=rulesData.rules || '';
 
 let html='<h2>⚙️ Админ-панель</h2>'+
 
 '<p>Управление сообществом «Своя лига».</p>';
+
+// ОБЩИЕ ПРАВИЛА
+
+html+=card(
+
+'<h3>📋 Общие правила пати</h3>'+
+
+'<p class="muted">Эти правила автоматически подставляются при создании новых мероприятий. Изменение не затрагивает уже опубликованные пати.</p>'+
+
+'<details>'+
+
+'<summary>Редактировать общие правила</summary>'+
+
+'<textarea id="generalRules" maxlength="4000">'+
+
+esc(generalRules)+
+
+'</textarea>'+
+
+'<button onclick="saveGeneralRules()">Сохранить общие правила</button>'+
+
+'</details>'
+
+);
+
+// СОЗДАНИЕ ПАТИ
 
 html+=card(
 
@@ -1220,7 +1406,7 @@ html+=card(
 
 '<input id="partyLocation">'+
 
-'<label>Награда в рубинах</label>'+
+'<label>Вход в рубинах</label>'+
 
 '<input type="number" min="0" id="partyReward" value="0">'+
 
@@ -1232,9 +1418,21 @@ html+=card(
 
 '<textarea id="partyDescription"></textarea>'+
 
-'<label>Правила мероприятия</label>'+
+'<details>'+
 
-'<textarea id="partyRules"></textarea>'+
+'<summary>📋 Правила мероприятия</summary>'+
+
+'<p class="muted">Общие правила уже подставлены. При необходимости их можно изменить только для этого пати.</p>'+
+
+'<textarea id="partyRules" maxlength="4000">'+
+
+esc(generalRules)+
+
+'</textarea>'+
+
+'<button class="secondary" onclick="restoreRules()">Вернуть общие правила</button>'+
+
+'</details>'+
 
 '<button onclick="createParty()">Опубликовать пати</button>'
 
@@ -1264,6 +1462,8 @@ esc(statusText(s))+'</option>'
 
 ).join(''):'<p>Мероприятий пока нет.</p>'));
 
+// НОВОСТИ
+
 html+=card(
 
 '<h3>📢 Опубликовать новость</h3>'+
@@ -1289,6 +1489,8 @@ home.news.map(n=>
 ).join('')+'</details>'
 
 );
+
+// ОПРОСЫ
 
 html+=card(
 
@@ -1320,6 +1522,8 @@ polls.polls.map(p=>
 
 );
 
+// ВЕРИФИКАЦИЯ
+
 html+='<h2>💎 Верификация игроков</h2>';
 
 const players=[
@@ -1336,17 +1540,27 @@ p.verification_status==='pending' && p.game_tag
 
 );
 
-html+=card('<h3>Ожидают проверки: '+pending.length+'</h3>'+
+html+=card(
+
+'<h3>Ожидают проверки: '+pending.length+'</h3>'+
 
 '<p>Одобряй игрока только после получения скриншота рубинов в Telegram.</p>'+
 
 (pending.length?pending.map(playerAdmin).join(''):
 
-'<p>Новых заявок нет.</p>'));
+'<p>Новых заявок нет.</p>')
 
-html+=card('<details><summary>Все игроки ('+players.length+')</summary>'+
+);
 
-players.map(playerAdmin).join('')+'</details>');
+html+=card(
+
+'<details><summary>Все игроки ('+players.length+')</summary>'+
+
+players.map(playerAdmin).join('')+'</details>'
+
+);
+
+// УПРАВЛЕНИЕ КЛУБОМ
 
 html+='<h2>👥 Управление клубом</h2>';
 
@@ -1408,6 +1622,34 @@ return html;
 
 }
 
+function saveGeneralRules(){
+
+const rules=val('generalRules').trim();
+
+if(!rules){
+
+notify('Введите правила пати');
+
+return;
+
+}
+
+act('admin/rules/save',{
+
+rules:rules
+
+},'Общие правила сохранены 💗');
+
+}
+
+function restoreRules(){
+
+$('partyRules').value=generalRules;
+
+notify('Общие правила восстановлены');
+
+}
+
 function playerAdmin(p){
 
 return '<div class="line"><b>'+
@@ -1440,7 +1682,11 @@ function verifyPlayer(type,id,status){
 
 if(!confirm('Изменить статус верификации игрока?'))return;
 
-act('admin/verify',{type,id,status},'Статус изменён');
+act('admin/verify',{
+
+type,id,status
+
+},'Статус изменён');
 
 }
 
@@ -1458,9 +1704,27 @@ club_member:value
 
 function createParty(){
 
+if(!val('partyTitle').trim()){
+
+notify('Укажи название мероприятия');
+
+return;
+
+}
+
 if(!val('partyDate')){
 
 notify('Укажи дату и время');
+
+return;
+
+}
+
+const rules=val('partyRules').trim() || generalRules;
+
+if(!rules){
+
+notify('Необходимо указать правила пати');
 
 return;
 
@@ -1480,7 +1744,7 @@ capacity:Number(val('partyCapacity')),
 
 description:val('partyDescription'),
 
-rules:val('partyRules')
+rules:rules
 
 },'Пати опубликовано 🎉');
 
@@ -1514,7 +1778,11 @@ function deleteNews(id){
 
 if(confirm('Удалить новость?')){
 
-act('admin/news/delete',{id},'Новость удалена');
+act('admin/news/delete',{
+
+id
+
+},'Новость удалена');
 
 }
 
@@ -1538,7 +1806,11 @@ function closePoll(id){
 
 if(confirm('Завершить голосование?')){
 
-act('admin/poll/close',{poll_id:id},'Опрос завершён');
+act('admin/poll/close',{
+
+poll_id:id
+
+},'Опрос завершён');
 
 }
 
