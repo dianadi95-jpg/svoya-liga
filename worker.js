@@ -1,16 +1,12 @@
-
 function json(data, status = 200) {
   return Response.json(data, {
     status,
-    headers: {
-      "Cache-Control": "no-store"
-    }
+    headers: { "Cache-Control": "no-store" }
   });
 }
 
 async function hmac(key, message) {
   const encoder = new TextEncoder();
-
   const cryptoKey = await crypto.subtle.importKey(
     "raw",
     typeof key === "string" ? encoder.encode(key) : key,
@@ -18,51 +14,36 @@ async function hmac(key, message) {
     false,
     ["sign"]
   );
-
   return new Uint8Array(
     await crypto.subtle.sign(
-      "HMAC",
-      cryptoKey,
-      encoder.encode(message)
+      "HMAC", cryptoKey, encoder.encode(message)
     )
   );
 }
 
 async function verifyTelegram(initData, token) {
-  if (!initData || !token) return null;
+  if (typeof initData !== "string" ||
+      initData.length > 16384 || !token) return null;
 
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
 
-  if (!hash || !/^[a-f0-9]{64}$/.test(hash)) {
-    return null;
-  }
+  if (!hash || !/^[a-f0-9]{64}$/.test(hash)) return null;
 
   params.delete("hash");
 
-  const authDate = Number(params.get("auth_date"));
+  const date = Number(params.get("auth_date"));
   const now = Math.floor(Date.now() / 1000);
 
-  if (
-    !Number.isFinite(authDate) ||
-    authDate <= 0 ||
-    authDate > now + 60 ||
-    now - authDate > 3600
-  ) {
-    return null;
-  }
+  if (!Number.isFinite(date) || date <= 0 ||
+      date > now + 60 || now - date > 3600) return null;
 
   params.sort();
 
   const data = [...params.entries()]
-    .map(([key, value]) => `${key}=${value}`)
-    .join("\n");
+    .map(([k, v]) => `${k}=${v}`).join("\n");
 
-  const secret = await hmac(
-    "WebAppData",
-    token.trim()
-  );
-
+  const secret = await hmac("WebAppData", token.trim());
   const signature = await hmac(secret, data);
 
   let difference = 0;
@@ -76,145 +57,684 @@ async function verifyTelegram(initData, token) {
 
   try {
     const user = JSON.parse(params.get("user"));
-
     return Number.isSafeInteger(user?.id) &&
       user.id > 0 ? user : null;
-
   } catch {
     return null;
   }
 }
 
+function clean(value, max = 200) {
+  return typeof value === "string"
+    ? value.trim().slice(0, max) : "";
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const path = url.pathname;
 
     try {
-
-      if (url.pathname === "/api/health") {
+      if (path === "/api/health") {
         return json({
           app: "Своя лига",
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          auth: true
+          version: "3.0"
         });
       }
 
-      if (url.pathname === "/api/checkbot") {
+      if (!path.startsWith("/api/")) {
+        return env.ASSETS.fetch(request);
+      }
 
-        const raw = String(env.BOT_TOKEN || "");
-        const token = raw.trim();
+      if (request.method !== "POST") {
+        return json({ error: "Method not allowed" }, 405);
+      }
 
-        const diagnostics = {
-          version: "diagnostic-2",
-          token_exists: raw.length > 0,
-          original_length: raw.length,
-          trimmed_length: token.length,
-          colon_position: token.indexOf(":") + 1,
-          colon_count: (token.match(/:/g) || []).length,
-          has_spaces: /\s/.test(token),
-          has_non_ascii: /[^\x00-\x7F]/.test(token),
-          has_quotes: /["']/.test(token),
-          has_bot_prefix: token.startsWith("bot"),
-          valid_format: /^\d+:[A-Za-z0-9_-]+$/.test(token)
-        };
+      const body = await request.json().catch(() => null);
 
-        if (!diagnostics.valid_format) {
-          return json({
-            ok: false,
-            ...diagnostics
-          });
-        }
+      const tg = await verifyTelegram(
+        body?.initData, env.BOT_TOKEN
+      );
 
-        const response = await fetch(
-          "https://api.telegram.org/bot" +
-          token + "/getMe"
-        );
-
-        const result = await response.json();
-
+      if (!tg) {
         return json({
-          ...diagnostics,
-          ok: result.ok === true,
-          http_status: response.status,
-          error_code: result.error_code || null,
-          username: result.result?.username || null,
-          correct_bot:
-            result.result?.username?.toLowerCase() ===
-            "svoyaligasundaybot"
+          error: "Откройте приложение заново через Telegram"
+        }, 401);
+      }
+
+      const db = env.DB;
+
+      const stmt = (sql, ...args) =>
+        db.prepare(sql).bind(...args);
+
+      const run = (sql, ...args) =>
+        stmt(sql, ...args).run();
+
+      const first = (sql, ...args) =>
+        stmt(sql, ...args).first();
+
+      const all = async (sql, ...args) =>
+        (await stmt(sql, ...args).all()).results;
+
+      await run(`
+        INSERT INTO users
+          (telegram_id, telegram_username, first_name)
+        VALUES (?, ?, ?)
+        ON CONFLICT(telegram_id) DO UPDATE SET
+          telegram_username = excluded.telegram_username,
+          first_name = excluded.first_name
+      `, String(tg.id), tg.username || null,
+         tg.first_name || null);
+
+      const me = await first(`
+        SELECT * FROM users WHERE telegram_id = ?
+      `, String(tg.id));
+
+      const admin = me.role === "admin";
+      const ok = data => json({ success: true, ...data });
+      const fail = (error, status = 400) =>
+        json({ success: false, error }, status);
+
+      if (path.startsWith("/api/admin/") && !admin) {
+        return fail("Нет доступа", 403);
+      }
+
+      if (path === "/api/auth") {
+        return ok({ user: me });
+      }
+
+      // ПРОФИЛЬ
+
+      if (path === "/api/profile") {
+        const friends = await all(`
+          SELECT * FROM friends
+          WHERE user_id = ? ORDER BY id
+        `, me.id);
+
+        return ok({
+          user: me,
+          friends,
+          verification_contact: "Diawert"
         });
       }
 
-      if (url.pathname === "/api/auth") {
+      if (path === "/api/profile/save") {
+        const nick = clean(body.game_nickname, 80);
+        const tag = clean(body.game_tag, 80).toUpperCase();
+        const birthday = clean(body.birthday, 10);
 
-        if (request.method !== "POST") {
-          return json({
-            error: "Method not allowed"
-          }, 405);
+        if (!nick || !tag) {
+          return fail("Укажите игровой ник и тег");
         }
 
-        const body = await request.json()
-          .catch(() => null);
+        const duplicate = await first(`
+          SELECT id FROM users
+          WHERE game_tag = ? COLLATE NOCASE AND id != ?
+        `, tag, me.id);
 
-        if (
-          typeof body?.initData !== "string" ||
-          body.initData.length > 16384
-        ) {
-          return json({
-            error: "Invalid request"
-          }, 400);
-        }
+        if (duplicate) return fail("Этот тег уже занят");
 
-        const user = await verifyTelegram(
-          body.initData,
-          env.BOT_TOKEN
-        );
+        await run(`
+          UPDATE users SET
+            game_nickname = ?,
+            game_tag = ?,
+            birthday = ?,
+            verification_status = CASE
+              WHEN game_tag = ? COLLATE NOCASE
+              THEN verification_status
+              ELSE 'pending'
+            END
+          WHERE id = ?
+        `, nick, tag, birthday || null, tag, me.id);
 
-        if (!user) {
-          return json({
-            error: "Ошибка авторизации Telegram"
-          }, 401);
-        }
-
-        await env.DB.prepare(`
-          INSERT INTO users (
-            telegram_id,
-            telegram_username,
-            first_name
+        return ok({
+          user: await first(
+            "SELECT * FROM users WHERE id = ?", me.id
           )
-          VALUES (?, ?, ?)
-          ON CONFLICT(telegram_id) DO UPDATE SET
-            telegram_username = excluded.telegram_username,
-            first_name = excluded.first_name
-        `).bind(
-          String(user.id),
-          user.username || null,
-          user.first_name || null
-        ).run();
-
-        const profile = await env.DB.prepare(`
-          SELECT * FROM users
-          WHERE telegram_id = ?
-        `).bind(
-          String(user.id)
-        ).first();
-
-        return json({
-          success: true,
-          user: profile
         });
       }
 
-      if (url.pathname.startsWith("/api/")) {
-        return json({
-          error: "Not found"
-        }, 404);
+      // ДРУЗЬЯ
+
+      if (path === "/api/friends/add") {
+        const nick = clean(body.game_nickname, 80);
+        const tag = clean(body.game_tag, 80).toUpperCase();
+
+        if (!nick || !tag) {
+          return fail("Укажите ник и тег друга");
+        }
+
+        if (tag === String(me.game_tag || "").toUpperCase()) {
+          return fail("Нельзя добавить самого себя");
+        }
+
+        const existing = await first(`
+          SELECT id FROM friends
+          WHERE user_id = ? AND game_tag = ?
+        `, me.id, tag);
+
+        if (existing) return fail("Друг уже добавлен");
+
+        await run(`
+          INSERT INTO friends
+          (user_id, game_nickname, game_tag,
+           birthday, verification_status)
+          VALUES (?, ?, ?, ?, 'pending')
+        `, me.id, nick, tag,
+           clean(body.birthday, 10) || null);
+
+        return ok({});
       }
 
-      return env.ASSETS.fetch(request);
+      // ГЛАВНАЯ И НОВОСТИ
+
+      if (path === "/api/home") {
+        return ok({
+          user: me,
+          news: await all(`
+            SELECT * FROM news
+            ORDER BY id DESC LIMIT 30
+          `),
+          notifications: await all(`
+            SELECT * FROM notifications
+            WHERE user_id = ?
+            ORDER BY id DESC LIMIT 30
+          `, me.id)
+        });
+      }
+
+      if (path === "/api/notifications/read") {
+        await run(`
+          UPDATE notifications SET is_read = 1
+          WHERE user_id = ?
+        `, me.id);
+
+        return ok({});
+      }
+
+      // ПАТИ
+
+      if (path === "/api/parties") {
+        const parties = await all(`
+          SELECT * FROM parties
+          ORDER BY start_at ASC
+        `);
+
+        const bookings = await all(`
+          SELECT b.id, b.party_id, b.game_nickname,
+            b.status, b.confirmed_at,
+            CASE WHEN b.user_id = ? THEN 1 ELSE 0 END AS mine
+          FROM bookings b
+          WHERE b.status != 'cancelled'
+          ORDER BY b.created_at, b.id
+        `, me.id);
+
+        return ok({ parties, bookings });
+      }
+
+      if (path === "/api/parties/book") {
+        const partyId = Number(body.party_id);
+        const friendId = Number(body.friend_id || 0);
+
+        if (body.rules_accepted !== true) {
+          return fail("Необходимо принять правила");
+        }
+
+        if (me.verification_status !== "approved") {
+          return fail("Сначала пройдите верификацию");
+        }
+
+        const party = await first(`
+          SELECT * FROM parties WHERE id = ?
+        `, partyId);
+
+        if (!party || party.status !== "open" ||
+            Date.parse(party.start_at) <= Date.now()) {
+          return fail("Запись закрыта");
+        }
+
+        if (Number(body.rules_version) !== party.rules_version) {
+          return fail("Правила изменились. Обновите страницу");
+        }
+
+        let player = me;
+
+        if (friendId) {
+          player = await first(`
+            SELECT * FROM friends
+            WHERE id = ? AND user_id = ?
+          `, friendId, me.id);
+        }
+
+        if (!player ||
+            player.verification_status !== "approved") {
+          return fail("Игрок не прошёл верификацию");
+        }
+
+        if (!player.game_nickname || !player.game_tag) {
+          return fail("Заполните игровой профиль");
+        }
+
+        const result = await run(`
+          INSERT INTO bookings (
+            party_id, user_id, friend_id,
+            game_nickname, game_tag, status,
+            rules_accepted_at, rules_version
+          )
+          SELECT p.id, ?, ?, ?, ?,
+            CASE WHEN (
+              SELECT COUNT(*) FROM bookings
+              WHERE party_id = p.id
+              AND status IN ('booked', 'confirmed')
+            ) < p.capacity
+            THEN 'booked' ELSE 'reserve' END,
+            CURRENT_TIMESTAMP, p.rules_version
+          FROM parties p
+          WHERE p.id = ?
+            AND p.status = 'open'
+            AND p.rules_version = ?
+            AND julianday(p.start_at) > julianday('now')
+            AND (
+              SELECT COUNT(*) FROM bookings
+              WHERE party_id = p.id
+              AND user_id = ?
+              AND status != 'cancelled'
+            ) < 3
+          ON CONFLICT(party_id, game_tag) DO UPDATE SET
+            user_id = excluded.user_id,
+            friend_id = excluded.friend_id,
+            game_nickname = excluded.game_nickname,
+            status = excluded.status,
+            rules_accepted_at = excluded.rules_accepted_at,
+            rules_version = excluded.rules_version,
+            confirmed_at = NULL,
+            confirmation_deadline = NULL,
+            created_at = CURRENT_TIMESTAMP
+          WHERE bookings.status = 'cancelled'
+        `, me.id, friendId || null,
+           player.game_nickname, player.game_tag,
+           partyId, party.rules_version, me.id);
+
+        if (!result.meta.changes) {
+          return fail("Игрок уже записан, лимит достигнут или запись закрыта");
+        }
+
+        const booking = await first(`
+          SELECT * FROM bookings
+          WHERE party_id = ? AND game_tag = ?
+        `, partyId, player.game_tag);
+
+        return ok({ booking });
+      }
+
+      if (path === "/api/parties/cancel") {
+        const booking = await first(`
+          SELECT * FROM bookings
+          WHERE id = ? AND user_id = ?
+          AND status != 'cancelled'
+        `, Number(body.booking_id), me.id);
+
+        if (!booking) return fail("Запись не найдена");
+
+        await db.batch([
+          stmt(`
+            UPDATE bookings SET status = 'cancelled'
+            WHERE id = ? AND user_id = ?
+          `, booking.id, me.id),
+
+          stmt(`
+            UPDATE bookings SET status = 'booked'
+            WHERE id IN (
+              SELECT b.id FROM bookings b
+              JOIN parties p ON p.id = b.party_id
+              WHERE b.party_id = ?
+                AND b.status = 'reserve'
+                AND p.status = 'open'
+                AND julianday(p.start_at) > julianday('now')
+              ORDER BY b.created_at, b.id
+              LIMIT MAX(0, (
+                SELECT capacity FROM parties WHERE id = ?
+              ) - (
+                SELECT COUNT(*) FROM bookings
+                WHERE party_id = ?
+                AND status IN ('booked', 'confirmed')
+              ))
+            )
+          `, booking.party_id,
+             booking.party_id, booking.party_id)
+        ]);
+
+        return ok({});
+      }
+
+      if (path === "/api/parties/confirm") {
+        const result = await run(`
+          UPDATE bookings SET
+            status = 'confirmed',
+            confirmed_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND user_id = ?
+            AND status = 'booked'
+            AND EXISTS (
+              SELECT 1 FROM parties p
+              WHERE p.id = bookings.party_id
+                AND p.status = 'open'
+                AND julianday(p.start_at) > julianday('now')
+                AND p.rules_version = bookings.rules_version
+            )
+            AND (
+              confirmation_deadline IS NULL OR
+              julianday(confirmation_deadline) >= julianday('now')
+            )
+        `, Number(body.booking_id), me.id);
+
+        if (!result.meta.changes) {
+          return fail("Подтверждение недоступно");
+        }
+
+        return ok({});
+      }
+
+      // ОПРОСЫ
+
+      if (path === "/api/polls") {
+        const polls = await all(`
+          SELECT * FROM polls ORDER BY id DESC
+        `);
+
+        const options = await all(`
+          SELECT o.*, COUNT(v.id) AS votes
+          FROM poll_options o
+          LEFT JOIN poll_votes v ON v.option_id = o.id
+          GROUP BY o.id
+          ORDER BY o.id
+        `);
+
+        const myVotes = await all(`
+          SELECT poll_id, option_id FROM poll_votes
+          WHERE user_id = ?
+        `, me.id);
+
+        return ok({ polls, options, myVotes });
+      }
+
+      if (path === "/api/polls/vote") {
+        const result = await run(`
+          INSERT INTO poll_votes
+            (poll_id, option_id, user_id)
+          SELECT p.id, o.id, ?
+          FROM polls p
+          JOIN poll_options o ON o.poll_id = p.id
+          WHERE p.id = ? AND o.id = ?
+            AND p.status = 'open'
+          ON CONFLICT(poll_id, user_id) DO NOTHING
+        `, me.id, Number(body.poll_id),
+           Number(body.option_id));
+
+        if (!result.meta.changes) {
+          return fail("Опрос закрыт или вы уже голосовали");
+        }
+
+        return ok({});
+      }
+
+      // УЧАСТНИКИ
+
+      if (path === "/api/members") {
+        return ok({
+          members: await all(`
+            SELECT id, game_nickname, club_member,
+              verification_status
+            FROM users
+            WHERE game_nickname IS NOT NULL
+              AND verification_status = 'approved'
+            ORDER BY game_nickname
+          `)
+        });
+      }
+
+      // МОЙ КЛУБ
+
+      if (path === "/api/club") {
+        if (!me.club_member && !admin) {
+          return fail("Раздел для участников клуба", 403);
+        }
+
+        const period = clean(body.period, 20) ||
+          new Date().toISOString().slice(0, 7);
+
+        const rating = await all(`
+          SELECT u.id, u.game_nickname,
+            COALESCE(r.points, 0) AS points,
+            r.target_points
+          FROM users u
+          LEFT JOIN club_rating r
+            ON r.user_id = u.id AND r.period = ?
+          WHERE u.club_member = 1
+          ORDER BY points DESC, u.id
+        `, period);
+
+        return ok({
+          period,
+          rating,
+          top: rating.slice(0, 5),
+          behind: rating.filter(r =>
+            r.target_points !== null &&
+            r.points < r.target_points
+          ),
+          chats: await all("SELECT * FROM chats")
+        });
+      }
+
+      // АДМИН-ПАНЕЛЬ
+
+      if (path === "/api/admin/users") {
+        return ok({
+          users: await all(`
+            SELECT * FROM users ORDER BY id DESC
+          `),
+          friends: await all(`
+            SELECT f.*, u.telegram_username
+            FROM friends f
+            JOIN users u ON u.id = f.user_id
+            ORDER BY f.id DESC
+          `)
+        });
+      }
+
+      if (path === "/api/admin/verify") {
+        const status = body.status;
+
+        if (!["approved", "rejected", "pending"].includes(status)) {
+          return fail("Неверный статус");
+        }
+
+        const table = body.type === "friend"
+          ? "friends" : "users";
+
+        const player = await first(
+          `SELECT * FROM ${table} WHERE id = ?`,
+          Number(body.id)
+        );
+
+        if (!player) return fail("Игрок не найден");
+
+        if (status === "approved" &&
+            (!player.game_tag || !player.game_nickname)) {
+          return fail("Игровой профиль не заполнен");
+        }
+
+        await db.batch([
+          stmt(`
+            UPDATE ${table}
+            SET verification_status = ?
+            WHERE id = ?
+          `, status, player.id),
+
+          stmt(`
+            INSERT INTO notifications
+              (user_id, title, message)
+            VALUES (?, ?, ?)
+          `, table === "friends" ? player.user_id : player.id,
+             "Верификация",
+             status === "approved"
+               ? "Проверка пройдена: " + player.game_nickname
+               : "Статус проверки: " + status)
+        ]);
+
+        return ok({});
+      }
+
+      if (path === "/api/admin/club-member") {
+        await run(`
+          UPDATE users SET club_member = ?
+          WHERE id = ?
+        `, body.club_member === true ? 1 : 0,
+           Number(body.user_id));
+
+        return ok({});
+      }
+
+      if (path === "/api/admin/party/create") {
+        const title = clean(body.title, 150);
+        const date = new Date(body.start_at);
+        const capacity = Number(body.capacity || 23);
+        const reward = Number(body.reward || 0);
+
+        if (!title || !Number.isFinite(date.getTime()) ||
+            date.getTime() <= Date.now() ||
+            !Number.isInteger(capacity) ||
+            capacity < 1 || capacity > 500 ||
+            !Number.isSafeInteger(reward) || reward < 0) {
+          return fail("Проверьте данные пати");
+        }
+
+        await run(`
+          INSERT INTO parties (
+            title, start_at, location, reward,
+            capacity, description, rules, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')
+        `, title, date.toISOString(),
+           clean(body.location), reward, capacity,
+           clean(body.description, 4000),
+           clean(body.rules, 4000));
+
+        return ok({});
+      }
+
+      if (path === "/api/admin/party/status") {
+        if (!["open", "closed", "completed", "cancelled"]
+            .includes(body.status)) {
+          return fail("Неверный статус");
+        }
+
+        await run(`
+          UPDATE parties SET status = ?
+          WHERE id = ?
+        `, body.status, Number(body.party_id));
+
+        return ok({});
+      }
+
+      if (path === "/api/admin/news/create") {
+        const title = clean(body.title, 200);
+        const content = clean(body.content, 10000);
+
+        if (!title || !content) {
+          return fail("Заполните новость");
+        }
+
+        await run(`
+          INSERT INTO news (title, content)
+          VALUES (?, ?)
+        `, title, content);
+
+        return ok({});
+      }
+
+      if (path === "/api/admin/news/delete") {
+        await run(`
+          DELETE FROM news WHERE id = ?
+        `, Number(body.id));
+
+        return ok({});
+      }
+
+      if (path === "/api/admin/poll/create") {
+        const question = clean(body.question, 500);
+
+        const options = Array.isArray(body.options)
+          ? [...new Set(body.options
+              .map(v => clean(v, 200))
+              .filter(Boolean))].slice(0, 10)
+          : [];
+
+        if (!question || options.length < 2) {
+          return fail("Нужны вопрос и минимум два варианта");
+        }
+
+        await db.batch([
+          stmt(`
+            INSERT INTO polls (question, status)
+            VALUES (?, 'open')
+          `, question),
+
+          stmt(`
+            INSERT INTO poll_options (poll_id, title)
+            SELECT last_insert_rowid(), value
+            FROM json_each(?)
+          `, JSON.stringify(options))
+        ]);
+
+        return ok({});
+      }
+
+      if (path === "/api/admin/poll/close") {
+        await run(`
+          UPDATE polls SET status = 'closed'
+          WHERE id = ?
+        `, Number(body.poll_id));
+
+        return ok({});
+      }
+
+      if (path === "/api/admin/rating/save") {
+        const points = Number(body.points);
+        const target = Number(body.target_points);
+        const period = clean(body.period, 20);
+
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) ||
+            !Number.isSafeInteger(points) || points < 0 ||
+            !Number.isSafeInteger(target) || target < 0) {
+          return fail("Проверьте данные рейтинга");
+        }
+
+        const member = await first(`
+          SELECT id FROM users
+          WHERE id = ? AND club_member = 1
+        `, Number(body.user_id));
+
+        if (!member) return fail("Участник клуба не найден");
+
+        await run(`
+          INSERT INTO club_rating (
+            user_id, period, points, target_points
+          ) VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id, period) DO UPDATE SET
+            points = excluded.points,
+            target_points = excluded.target_points,
+            updated_at = CURRENT_TIMESTAMP
+        `, member.id, period, points, target);
+
+        return ok({});
+      }
+
+      return fail("Раздел не найден", 404);
 
     } catch (error) {
+      console.error("API error", error.message);
       return json({
         success: false,
         error: "Ошибка сервера"
