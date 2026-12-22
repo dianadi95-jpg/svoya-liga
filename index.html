@@ -1,1 +1,277 @@
+<!DOCTYPE html>
 
+<html lang="ru">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<title>Своя лига — Sunday City</title>
+
+<style>
+
+*{box-sizing:border-box}
+
+body{margin:0;background:#160e26;color:white;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+
+header{padding:30px 20px;background:linear-gradient(135deg,#472467,#29153e);border-radius:0 0 30px 30px}
+
+h1{margin:0;font-size:30px}
+
+h2{font-size:23px}
+
+p{line-height:1.5;color:#d7c7e5}
+
+small{color:#ffb5ce}
+
+main{padding:18px 16px 110px}
+
+.card{background:#2b1d3d;border:1px solid #513560;border-radius:22px;padding:20px;margin-bottom:15px}
+
+button{border:0;border-radius:15px;padding:14px;color:#27132d;background:linear-gradient(110deg,#ff8ec8,#ffd0b0);font-weight:bold;font-size:15px;width:100%;margin-top:8px}
+
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#241633;border-top:1px solid #513560;padding:10px 4px calc(10px + env(safe-area-inset-bottom))}
+
+nav button{background:none;color:#bba5cf;font-size:10px;margin:0;padding:7px 0;flex:1}
+
+nav span{display:block;font-size:23px;margin-bottom:5px}
+
+nav button.active{color:#ff9bcc}
+
+section{display:none}
+
+section.active{display:block}
+
+input,textarea{width:100%;padding:14px;margin:7px 0;background:#1b112a;border:1px solid #624575;border-radius:12px;color:white;font-size:16px}
+
+label{color:#e4cbe9;font-size:14px}
+
+.tag{display:inline-block;background:#573267;color:#ffc1df;padding:7px 12px;border-radius:20px;font-size:12px}
+
+</style>
+
+</head>
+
+<body>
+
+<header>
+
+<small>SUNDAY CITY • COMMUNITY</small>
+
+<h1>Своя лига 💗</h1>
+
+<p>Твои люди. Твоя игра. Твоя лига.</p>
+
+</header>
+
+<main>
+
+<section id="home" class="active">
+
+<h2 id="welcome">Добро пожаловать!</h2>
+
+<div class="card">
+
+<span class="tag">НОВОСТИ</span>
+
+<h3>Мы теперь ещё ближе!</h3>
+
+<p>Добро пожаловать в приложение нашего сообщества Sunday City.</p>
+
+<p>Здесь будут сборы, пати, голосования и важные объявления.</p>
+
+</div>
+
+<div class="card">
+
+<h3>🎉 Ближайшие мероприятия</h3>
+
+<p>Присоединяйся к нашим активностям.</p>
+
+<button onclick="show('events')">Открыть афишу</button>
+
+</div>
+
+</section>
+
+<section id="events">
+
+<h2>Афиша</h2>
+
+<p>Примеры мероприятий</p>
+
+<div class="card">
+
+<span class="tag">КОСТЁР</span>
+
+<h3>🔥 Сбор у костра</h3>
+
+<p>Время: 15:00 МСК</p>
+
+<button id="event1" onclick="join(1)">Записаться</button>
+
+</div>
+
+<div class="card">
+
+<span class="tag">ПАТИ</span>
+
+<h3>🎉 Пати «Своя лига»</h3>
+
+<p>Время: 22:30 МСК</p>
+
+<button id="event2" onclick="join(2)">Записаться</button>
+
+</div>
+
+</section>
+
+<section id="polls">
+
+<h2>Голосования</h2>
+
+<div class="card">
+
+<span class="tag">ОПРОС</span>
+
+<h3>Какое время для пати удобнее?</h3>
+
+<button onclick="vote('15:00')">15:00</button>
+
+<button onclick="vote('20:00')">20:00</button>
+
+<button onclick="vote('22:30')">22:30</button>
+
+<p id="result"></p>
+
+</div>
+
+</section>
+
+<section id="members">
+
+<h2>Участники</h2>
+
+<div class="card">
+
+<p>Общий список участников появится после подключения базы данных.</p>
+
+<p id="member"></p>
+
+</div>
+
+</section>
+
+<section id="profile">
+
+<h2>Мой профиль</h2>
+
+<div class="card">
+
+<label>Игровой ник</label>
+
+<input id="nickname" placeholder="Твой ник в Sunday City">
+
+<label>Постоянный игровой тег</label>
+
+<input id="gameTag" placeholder="Твой тег">
+
+<label>О себе</label>
+
+<textarea id="about" placeholder="Расскажи о себе"></textarea>
+
+<button onclick="saveProfile()">Сохранить профиль</button>
+
+<p id="saved"></p>
+
+</div>
+
+</section>
+
+</main>
+
+<nav>
+
+<button data-page="home" class="active" onclick="show('home')"><span>🏠</span>Главная</button>
+
+<button data-page="events" onclick="show('events')"><span>🎉</span>Пати</button>
+
+<button data-page="polls" onclick="show('polls')"><span>📊</span>Опросы</button>
+
+<button data-page="members" onclick="show('members')"><span>👥</span>Участники</button>
+
+<button data-page="profile" onclick="show('profile')"><span>👤</span>Профиль</button>
+
+</nav>
+
+<script>
+
+function show(page){
+
+document.querySelectorAll('section').forEach(s=>s.classList.toggle('active',s.id===page));
+
+document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+
+window.scrollTo(0,0);
+
+}
+
+function join(id){
+
+let key='event'+id;
+
+localStorage.setItem(key,localStorage.getItem(key)==='yes'?'no':'yes');
+
+refresh();
+
+}
+
+function vote(value){
+
+localStorage.setItem('vote',value);
+
+refresh();
+
+}
+
+function saveProfile(){
+
+['nickname','gameTag','about'].forEach(k=>localStorage.setItem(k,document.getElementById(k).value));
+
+document.getElementById('saved').textContent='Профиль сохранён 💗';
+
+refresh();
+
+}
+
+function refresh(){
+
+[1,2].forEach(id=>{
+
+document.getElementById('event'+id).textContent=localStorage.getItem('event'+id)==='yes'?'✓ Вы записаны — отменить':'Записаться';
+
+});
+
+let v=localStorage.getItem('vote');
+
+document.getElementById('result').textContent=v?'Ваш голос: '+v:'Выберите удобное время';
+
+let name=localStorage.getItem('nickname');
+
+document.getElementById('welcome').textContent=name?'Привет, '+name+'! 💗':'Добро пожаловать!';
+
+document.getElementById('member').textContent=name?'Ваш профиль: '+name:'';
+
+}
+
+['nickname','gameTag','about'].forEach(k=>document.getElementById(k).value=localStorage.getItem(k)||'');
+
+refresh();
+
+</script>
+
+</body>
+
+</html>
