@@ -3,7 +3,6 @@ function json(data, status = 200) {
   return Response.json(data, {
     status,
     headers: {
-      "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store"
     }
   });
@@ -104,22 +103,27 @@ export default {
 
       if (url.pathname === "/api/checkbot") {
 
-        if (!env.BOT_TOKEN) {
+        const raw = String(env.BOT_TOKEN || "");
+        const token = raw.trim();
+
+        const diagnostics = {
+          version: "diagnostic-2",
+          token_exists: raw.length > 0,
+          original_length: raw.length,
+          trimmed_length: token.length,
+          colon_position: token.indexOf(":") + 1,
+          colon_count: (token.match(/:/g) || []).length,
+          has_spaces: /\s/.test(token),
+          has_non_ascii: /[^\x00-\x7F]/.test(token),
+          has_quotes: /["']/.test(token),
+          has_bot_prefix: token.startsWith("bot"),
+          valid_format: /^\d+:[A-Za-z0-9_-]+$/.test(token)
+        };
+
+        if (!diagnostics.valid_format) {
           return json({
             ok: false,
-            error: "Token missing"
-          });
-        }
-
-        const token = env.BOT_TOKEN.trim();
-
-        const validFormat =
-          /^\d+:[A-Za-z0-9_-]+$/.test(token);
-
-        if (!validFormat) {
-          return json({
-            ok: false,
-            error: "Invalid token format"
+            ...diagnostics
           });
         }
 
@@ -131,18 +135,10 @@ export default {
         const result = await response.json();
 
         return json({
+          ...diagnostics,
           ok: result.ok === true,
           http_status: response.status,
           error_code: result.error_code || null,
-          description: result.ok
-            ? null
-            : ({
-                400: "Bad Request",
-                401: "Unauthorized",
-                403: "Forbidden",
-                404: "Not Found",
-                429: "Too Many Requests"
-              }[result.error_code] || "Telegram API error"),
           username: result.result?.username || null,
           correct_bot:
             result.result?.username?.toLowerCase() ===
