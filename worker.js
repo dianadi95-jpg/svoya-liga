@@ -14,6 +14,7 @@ async function hmac(key, message) {
     false,
     ["sign"]
   );
+
   return new Uint8Array(
     await crypto.subtle.sign(
       "HMAC", cryptoKey, encoder.encode(message)
@@ -81,7 +82,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "3.0"
+          version: "3.1"
         });
       }
 
@@ -145,33 +146,37 @@ export default {
       if (path === "/api/auth") {
         return ok({ user: me });
       }
-if (path === "/api/admin/rules") {
-  const setting = await first(`
-    SELECT value FROM settings
-    WHERE key = 'party_rules'
-  `);
 
-  return ok({
-    rules: setting?.value || ""
-  });
-}
+      // ОБЩИЕ ПРАВИЛА ПАТИ
 
-if (path === "/api/admin/rules/save") {
-  const rules = clean(body.rules, 4000);
+      if (path === "/api/admin/rules") {
+        const setting = await first(`
+          SELECT value FROM settings
+          WHERE key = 'party_rules'
+        `);
 
-  if (!rules) {
-    return fail("Введите правила пати");
-  }
+        return ok({
+          rules: setting?.value || ""
+        });
+      }
 
-  await run(`
-    INSERT INTO settings (key, value)
-    VALUES ('party_rules', ?)
-    ON CONFLICT(key) DO UPDATE SET
-    value = excluded.value
-  `, rules);
+      if (path === "/api/admin/rules/save") {
+        const rules = clean(body.rules, 4000);
 
-  return ok({});
-}
+        if (!rules) {
+          return fail("Введите правила пати");
+        }
+
+        await run(`
+          INSERT INTO settings (key, value)
+          VALUES ('party_rules', ?)
+          ON CONFLICT(key) DO UPDATE SET
+            value = excluded.value
+        `, rules);
+
+        return ok({});
+      }
+
       // ПРОФИЛЬ
 
       if (path === "/api/profile") {
@@ -190,7 +195,6 @@ if (path === "/api/admin/rules/save") {
       if (path === "/api/profile/save") {
         const nick = clean(body.game_nickname, 80);
         const tag = clean(body.game_tag, 80).toUpperCase();
-        const birthday = clean(body.birthday, 10);
 
         if (!nick || !tag) {
           return fail("Укажите игровой ник и тег");
@@ -207,14 +211,14 @@ if (path === "/api/admin/rules/save") {
           UPDATE users SET
             game_nickname = ?,
             game_tag = ?,
-            birthday = ?,
+            birthday = NULL,
             verification_status = CASE
               WHEN game_tag = ? COLLATE NOCASE
               THEN verification_status
               ELSE 'pending'
             END
           WHERE id = ?
-        `, nick, tag, birthday || null, tag, me.id);
+        `, nick, tag, tag, me.id);
 
         return ok({
           user: await first(
@@ -246,11 +250,10 @@ if (path === "/api/admin/rules/save") {
 
         await run(`
           INSERT INTO friends
-          (user_id, game_nickname, game_tag,
-           birthday, verification_status)
-          VALUES (?, ?, ?, ?, 'pending')
-        `, me.id, nick, tag,
-           clean(body.birthday, 10) || null);
+            (user_id, game_nickname, game_tag,
+             verification_status)
+          VALUES (?, ?, ?, 'pending')
+        `, me.id, nick, tag);
 
         return ok({});
       }
@@ -292,13 +295,43 @@ if (path === "/api/admin/rules/save") {
         const bookings = await all(`
           SELECT b.id, b.party_id, b.game_nickname,
             b.status, b.confirmed_at,
-            CASE WHEN b.user_id = ? THEN 1 ELSE 0 END AS mine
+            CASE WHEN b.user_id = ?
+              THEN 1 ELSE 0 END AS mine,
+            CASE WHEN b.user_id = ?
+              THEN COALESCE(b.friend_id, 0)
+              ELSE NULL END AS my_player_id
           FROM bookings b
           WHERE b.status != 'cancelled'
           ORDER BY b.created_at, b.id
-        `, me.id);
+        `, me.id, me.id);
 
-        return ok({ parties, bookings });
+        const blockedPlayers = await all(`
+          SELECT DISTINCT
+            b.party_id,
+            0 AS player_id
+          FROM bookings b
+          JOIN users u
+            ON b.game_tag = u.game_tag COLLATE NOCASE
+          WHERE u.id = ?
+            AND b.status != 'cancelled'
+
+          UNION
+
+          SELECT DISTINCT
+            b.party_id,
+            f.id AS player_id
+          FROM bookings b
+          JOIN friends f
+            ON b.game_tag = f.game_tag COLLATE NOCASE
+          WHERE f.user_id = ?
+            AND b.status != 'cancelled'
+        `, me.id, me.id);
+
+        return ok({
+          parties,
+          bookings,
+          blockedPlayers
+        });
       }
 
       if (path === "/api/parties/book") {
@@ -344,6 +377,17 @@ if (path === "/api/admin/rules/save") {
           return fail("Заполните игровой профиль");
         }
 
+        const existing = await first(`
+          SELECT id FROM bookings
+          WHERE party_id = ?
+            AND game_tag = ? COLLATE NOCASE
+            AND status != 'cancelled'
+        `, partyId, player.game_tag);
+
+        if (existing) {
+          return fail("Этот игрок уже записан на пати");
+        }
+
         const result = await run(`
           INSERT INTO bookings (
             party_id, user_id, friend_id,
@@ -385,7 +429,9 @@ if (path === "/api/admin/rules/save") {
            partyId, party.rules_version, me.id);
 
         if (!result.meta.changes) {
-          return fail("Игрок уже записан, лимит достигнут или запись закрыта");
+          return fail(
+            "Игрок уже записан, лимит достигнут или запись закрыта"
+          );
         }
 
         const booking = await first(`
@@ -623,11 +669,26 @@ if (path === "/api/admin/rules/save") {
         return ok({});
       }
 
+      // СОЗДАНИЕ ПАТИ
+
       if (path === "/api/admin/party/create") {
         const title = clean(body.title, 150);
         const date = new Date(body.start_at);
         const capacity = Number(body.capacity || 23);
         const reward = Number(body.reward || 0);
+
+        const defaultRules = await first(`
+          SELECT value FROM settings
+          WHERE key = 'party_rules'
+        `);
+
+        const partyRules =
+          clean(body.rules, 4000) ||
+          clean(defaultRules?.value, 4000);
+
+        if (!partyRules) {
+          return fail("Необходимо указать правила пати");
+        }
 
         if (!title || !Number.isFinite(date.getTime()) ||
             date.getTime() <= Date.now() ||
@@ -645,7 +706,7 @@ if (path === "/api/admin/rules/save") {
         `, title, date.toISOString(),
            clean(body.location), reward, capacity,
            clean(body.description, 4000),
-           clean(body.rules, 4000));
+           partyRules);
 
         return ok({});
       }
@@ -663,6 +724,8 @@ if (path === "/api/admin/rules/save") {
 
         return ok({});
       }
+
+      // УПРАВЛЕНИЕ НОВОСТЯМИ
 
       if (path === "/api/admin/news/create") {
         const title = clean(body.title, 200);
@@ -687,6 +750,8 @@ if (path === "/api/admin/rules/save") {
 
         return ok({});
       }
+
+      // УПРАВЛЕНИЕ ГОЛОСОВАНИЯМИ
 
       if (path === "/api/admin/poll/create") {
         const question = clean(body.question, 500);
@@ -725,6 +790,8 @@ if (path === "/api/admin/rules/save") {
 
         return ok({});
       }
+
+      // УПРАВЛЕНИЕ РЕЙТИНГОМ
 
       if (path === "/api/admin/rating/save") {
         const points = Number(body.points);
