@@ -50,7 +50,7 @@ async function verifyTelegram(initData, token) {
     .map(([key, value]) => `${key}=${value}`)
     .join("\n");
 
-  const secret = await hmac("WebAppData", token);
+const secret = await hmac("WebAppData", token.trim());
   const signature = await hmac(secret, data);
 
   let difference = 0;
