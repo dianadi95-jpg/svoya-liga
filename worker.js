@@ -60,7 +60,9 @@ async function verifyTelegram(initData, token) {
       parseInt(hash.slice(i * 2, i * 2 + 2), 16);
   }
 
-  if (difference !== 0) return null;
+  if (difference !== 0) {
+  throw new Error("Telegram signature mismatch");
+}
 
   try {
     const user = JSON.parse(params.get("user"));
@@ -151,7 +153,9 @@ export default {
     } catch (error) {
       return json({
         success: false,
-        error: "Ошибка сервера"
+        error: error.message === "Telegram signature mismatch"
+  ? "Подпись Telegram не совпадает"
+  : "Ошибка сервера"
       }, 500);
     }
   }
