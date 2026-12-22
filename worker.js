@@ -145,7 +145,33 @@ export default {
       if (path === "/api/auth") {
         return ok({ user: me });
       }
+if (path === "/api/admin/rules") {
+  const setting = await first(`
+    SELECT value FROM settings
+    WHERE key = 'party_rules'
+  `);
 
+  return ok({
+    rules: setting?.value || ""
+  });
+}
+
+if (path === "/api/admin/rules/save") {
+  const rules = clean(body.rules, 4000);
+
+  if (!rules) {
+    return fail("Введите правила пати");
+  }
+
+  await run(`
+    INSERT INTO settings (key, value)
+    VALUES ('party_rules', ?)
+    ON CONFLICT(key) DO UPDATE SET
+    value = excluded.value
+  `, rules);
+
+  return ok({});
+}
       // ПРОФИЛЬ
 
       if (path === "/api/profile") {
