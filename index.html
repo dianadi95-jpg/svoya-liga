@@ -10,51 +10,281 @@
 
 <title>Своя лига — Sunday City</title>
 
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+
 <style>
 
 *{box-sizing:border-box}
 
-body{margin:0;background:#160e26;color:white;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+:root{
 
-header{padding:30px 20px;background:linear-gradient(135deg,#472467,#29153e);border-radius:0 0 30px 30px}
+--bg:#160e26;
 
-h1{margin:0;font-size:30px}
+--card:#2b1d3d;
+
+--pink:#ff9bcc;
+
+--muted:#c5b0d7;
+
+--border:#513560;
+
+}
+
+body{
+
+margin:0;
+
+background:var(--bg);
+
+color:white;
+
+font-family:-apple-system,BlinkMacSystemFont,sans-serif;
+
+}
+
+header{
+
+padding:25px 20px;
+
+background:linear-gradient(135deg,#472467,#29153e);
+
+border-radius:0 0 30px 30px;
+
+}
+
+h1{margin:8px 0;font-size:30px}
 
 h2{font-size:23px}
 
-p{line-height:1.5;color:#d7c7e5}
+h3{margin:10px 0}
+
+p{line-height:1.5;color:#d7c7e5;white-space:pre-wrap}
 
 small{color:#ffb5ce}
 
-main{padding:18px 16px 110px}
+main{padding:16px 16px 120px}
 
-.card{background:#2b1d3d;border:1px solid #513560;border-radius:22px;padding:20px;margin-bottom:15px}
+.card{
 
-button{border:0;border-radius:15px;padding:14px;color:#27132d;background:linear-gradient(110deg,#ff8ec8,#ffd0b0);font-weight:bold;font-size:15px;width:100%;margin-top:8px}
+background:var(--card);
 
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#241633;border-top:1px solid #513560;padding:10px 4px calc(10px + env(safe-area-inset-bottom))}
+border:1px solid var(--border);
 
-nav button{background:none;color:#bba5cf;font-size:10px;margin:0;padding:7px 0;flex:1}
+border-radius:22px;
+
+padding:18px;
+
+margin-bottom:15px;
+
+overflow-wrap:anywhere;
+
+}
+
+button{
+
+border:0;
+
+border-radius:14px;
+
+padding:13px;
+
+color:#27132d;
+
+background:linear-gradient(110deg,#ff8ec8,#ffd0b0);
+
+font-weight:600;
+
+font-size:15px;
+
+width:100%;
+
+margin-top:8px;
+
+cursor:pointer;
+
+}
+
+button:disabled{opacity:.45}
+
+.secondary{background:#49335d;color:white}
+
+.danger{background:#643047;color:#ffd2df}
+
+nav{
+
+position:fixed;
+
+bottom:0;
+
+left:0;
+
+right:0;
+
+display:flex;
+
+background:#241633;
+
+border-top:1px solid var(--border);
+
+padding:10px 4px calc(10px + env(safe-area-inset-bottom));
+
+z-index:10;
+
+}
+
+nav button{
+
+background:none;
+
+color:#bba5cf;
+
+font-size:10px;
+
+margin:0;
+
+padding:7px 0;
+
+flex:1;
+
+}
 
 nav span{display:block;font-size:23px;margin-bottom:5px}
 
-nav button.active{color:#ff9bcc}
+nav button.active{color:var(--pink)}
 
 section{display:none}
 
 section.active{display:block}
 
-input,textarea{width:100%;padding:14px;margin:7px 0;background:#1b112a;border:1px solid #624575;border-radius:12px;color:white;font-size:16px}
+input,textarea,select{
+
+width:100%;
+
+padding:13px;
+
+margin:7px 0 12px;
+
+background:#1b112a;
+
+border:1px solid #624575;
+
+border-radius:12px;
+
+color:white;
+
+font-size:16px;
+
+}
+
+textarea{min-height:90px;resize:vertical}
 
 label{color:#e4cbe9;font-size:14px}
 
-.tag{display:inline-block;background:#573267;color:#ffc1df;padding:7px 12px;border-radius:20px;font-size:12px}
+.tag{
+
+display:inline-block;
+
+background:#573267;
+
+color:#ffc1df;
+
+padding:7px 12px;
+
+border-radius:20px;
+
+font-size:12px;
+
+}
+
+.green{color:#a7e8bb}
+
+.yellow{color:#ffd78d}
+
+.muted{color:var(--muted);font-size:13px}
+
+.line{
+
+padding:12px 0;
+
+border-bottom:1px solid var(--border);
+
+}
+
+.line:last-child{border-bottom:0}
+
+.row{display:flex;gap:8px;align-items:center}
+
+.row>*{flex:1}
+
+.bar{
+
+height:7px;
+
+background:#49335d;
+
+border-radius:8px;
+
+overflow:hidden;
+
+margin:8px 0;
+
+}
+
+.bar i{display:block;height:100%;background:var(--pink)}
+
+a{color:var(--pink)}
+
+#toast{
+
+display:none;
+
+position:fixed;
+
+top:15px;
+
+left:15px;
+
+right:15px;
+
+padding:16px;
+
+border-radius:16px;
+
+background:#654276;
+
+color:white;
+
+z-index:100;
+
+box-shadow:0 5px 25px #0005;
+
+}
+
+.check{
+
+display:flex;
+
+align-items:flex-start;
+
+gap:10px;
+
+margin:12px 0;
+
+}
+
+.check input{width:20px;margin:0}
+
+details{margin:10px 0}
+
+summary{color:var(--pink);cursor:pointer;padding:8px 0}
 
 </style>
 
 </head>
 
 <body>
+
+<div id="toast"></div>
 
 <header>
 
@@ -70,125 +300,21 @@ label{color:#e4cbe9;font-size:14px}
 
 <section id="home" class="active">
 
-<h2 id="welcome">Добро пожаловать!</h2>
-
-<div class="card">
-
-<span class="tag">НОВОСТИ</span>
-
-<h3>Мы теперь ещё ближе!</h3>
-
-<p>Добро пожаловать в приложение нашего сообщества Sunday City.</p>
-
-<p>Здесь будут сборы, пати, голосования и важные объявления.</p>
-
-</div>
-
-<div class="card">
-
-<h3>🎉 Ближайшие мероприятия</h3>
-
-<p>Присоединяйся к нашим активностям.</p>
-
-<button onclick="show('events')">Открыть афишу</button>
-
-</div>
+<h2>Загрузка...</h2>
 
 </section>
 
-<section id="events">
+<section id="events"></section>
 
-<h2>Афиша</h2>
+<section id="polls"></section>
 
-<p>Примеры мероприятий</p>
+<section id="members"></section>
 
-<div class="card">
+<section id="profile"></section>
 
-<span class="tag">КОСТЁР</span>
+<section id="club"></section>
 
-<h3>🔥 Сбор у костра</h3>
-
-<p>Время: 15:00 МСК</p>
-
-<button id="event1" onclick="join(1)">Записаться</button>
-
-</div>
-
-<div class="card">
-
-<span class="tag">ПАТИ</span>
-
-<h3>🎉 Пати «Своя лига»</h3>
-
-<p>Время: 22:30 МСК</p>
-
-<button id="event2" onclick="join(2)">Записаться</button>
-
-</div>
-
-</section>
-
-<section id="polls">
-
-<h2>Голосования</h2>
-
-<div class="card">
-
-<span class="tag">ОПРОС</span>
-
-<h3>Какое время для пати удобнее?</h3>
-
-<button onclick="vote('15:00')">15:00</button>
-
-<button onclick="vote('20:00')">20:00</button>
-
-<button onclick="vote('22:30')">22:30</button>
-
-<p id="result"></p>
-
-</div>
-
-</section>
-
-<section id="members">
-
-<h2>Участники</h2>
-
-<div class="card">
-
-<p>Общий список участников появится после подключения базы данных.</p>
-
-<p id="member"></p>
-
-</div>
-
-</section>
-
-<section id="profile">
-
-<h2>Мой профиль</h2>
-
-<div class="card">
-
-<label>Игровой ник</label>
-
-<input id="nickname" placeholder="Твой ник в Sunday City">
-
-<label>Постоянный игровой тег</label>
-
-<input id="gameTag" placeholder="Твой тег">
-
-<label>О себе</label>
-
-<textarea id="about" placeholder="Расскажи о себе"></textarea>
-
-<button onclick="saveProfile()">Сохранить профиль</button>
-
-<p id="saved"></p>
-
-</div>
-
-</section>
+<section id="admin"></section>
 
 </main>
 
@@ -208,141 +334,1286 @@ label{color:#e4cbe9;font-size:14px}
 
 <script>
 
-function show(page){
+const tg = window.Telegram?.WebApp;
 
-document.querySelectorAll('section').forEach(s=>s.classList.toggle('active',s.id===page));
+let me = null;
 
-document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+let friends = [];
 
-window.scrollTo(0,0);
+let page = 'home';
+
+let busy = false;
+
+let toastTimer;
+
+let viewVersion = 0;
+
+const $ = id => document.getElementById(id);
+
+const val = id => $(id).value;
+
+function esc(value){
+
+return String(value ?? '').replace(/[&<>"']/g,c=>({
+
+'&':'&amp;',
+
+'<':'&lt;',
+
+'>':'&gt;',
+
+'"':'&quot;',
+
+"'":'&#39;'
+
+}[c]));
 
 }
 
-function join(id){
+function card(content){
 
-let key='event'+id;
-
-localStorage.setItem(key,localStorage.getItem(key)==='yes'?'no':'yes');
-
-refresh();
+return '<div class="card">'+content+'</div>';
 
 }
 
-function vote(value){
+function empty(message){
 
-localStorage.setItem('vote',value);
+return card('<p>'+esc(message)+'</p>');
 
-refresh();
+}
+
+function notify(message){
+
+$('toast').textContent=message;
+
+$('toast').style.display='block';
+
+clearTimeout(toastTimer);
+
+toastTimer=setTimeout(()=>{
+
+$('toast').style.display='none';
+
+},4000);
+
+}
+
+async function api(path,data={}){
+
+const response=await fetch('/api/'+path,{
+
+method:'POST',
+
+headers:{'Content-Type':'application/json'},
+
+body:JSON.stringify({
+
+...data,
+
+initData:tg?.initData || ''
+
+})
+
+});
+
+const result=await response.json();
+
+if(!response.ok || !result.success){
+
+throw new Error(result.error || 'Ошибка сервера');
+
+}
+
+return result;
+
+}
+
+async function act(path,data,message){
+
+if(busy)return;
+
+busy=true;
+
+try{
+
+await api(path,data);
+
+notify(message || 'Готово 💗');
+
+await show(page,false);
+
+}catch(e){
+
+notify(e.message);
+
+}finally{
+
+busy=false;
+
+}
+
+}
+
+function dateText(value){
+
+const date=new Date(value);
+
+if(!Number.isFinite(date.getTime()))return value || '';
+
+return date.toLocaleString('ru-RU',{
+
+timeZone:'Europe/Moscow',
+
+day:'numeric',
+
+month:'long',
+
+hour:'2-digit',
+
+minute:'2-digit'
+
+})+' МСК';
+
+}
+
+function statusText(status){
+
+return ({
+
+approved:'Верификация пройдена',
+
+pending:'Ожидает проверки',
+
+rejected:'Проверка отклонена',
+
+booked:'В основном списке',
+
+confirmed:'Участие подтверждено',
+
+reserve:'В резерве',
+
+waiting:'Ожидает',
+
+cancelled:'Отменено',
+
+open:'Запись открыта',
+
+closed:'Запись закрыта',
+
+completed:'Завершено'
+
+})[status] || status;
+
+}
+
+function statusBadge(status){
+
+return '<span class="tag '+(
+
+['approved','confirmed'].includes(status)
+
+?'green':'yellow'
+
+)+'">'+esc(statusText(status))+'</span>';
+
+}
+
+async function show(next,scroll=true){
+
+page=next;
+
+const version=++viewVersion;
+
+document.querySelectorAll('section').forEach(s=>{
+
+s.classList.toggle('active',s.id===next);
+
+});
+
+document.querySelectorAll('nav button').forEach(b=>{
+
+b.classList.toggle('active',
+
+b.dataset.page===next ||
+
+(b.dataset.page==='profile' &&
+
+['club','admin'].includes(next)));
+
+});
+
+if(scroll)window.scrollTo(0,0);
+
+$(next).innerHTML='<p>Загрузка...</p>';
+
+try{
+
+const renderers={
+
+home:renderHome,
+
+events:renderEvents,
+
+polls:renderPolls,
+
+members:renderMembers,
+
+profile:renderProfile,
+
+club:renderClub,
+
+admin:renderAdmin
+
+};
+
+const html=await renderers[next]();
+
+if(version===viewVersion)$(next).innerHTML=html;
+
+}catch(e){
+
+if(version===viewVersion){
+
+$(next).innerHTML=empty(e.message)+
+
+'<button onclick="show(page)">Повторить</button>';
+
+}
+
+}
+
+}
+
+// ГЛАВНАЯ
+
+async function renderHome(){
+
+const d=await api('home');
+
+me=d.user;
+
+let html='<h2>Привет, '+esc(
+
+me.game_nickname || me.first_name || 'игрок'
+
+)+'! 💗</h2>';
+
+html+=card(
+
+'<span class="tag">СВОЯ ЛИГА</span>'+
+
+'<h3>Добро пожаловать!</h3>'+
+
+'<p>Сборы, пати, новости и общение нашего сообщества Sunday City.</p>'+
+
+'<button onclick="show(\'events\')">🎉 Ближайшие пати</button>'
+
+);
+
+if(me.verification_status!=='approved'){
+
+html+=card(
+
+'<h3>💎 Верификация</h3>'+
+
+'<p>Заполни игровой профиль и отправь скриншот рубинов администратору. Проверка нужна только один раз.</p>'+
+
+'<button onclick="show(\'profile\')">Перейти в профиль</button>'
+
+);
+
+}
+
+if(me.club_member || me.role==='admin'){
+
+html+='<button class="secondary" onclick="show(\'club\')">🏆 Мой клуб</button>';
+
+}
+
+if(me.role==='admin'){
+
+html+='<button class="secondary" onclick="show(\'admin\')">⚙️ Админ-панель</button>';
+
+}
+
+if(d.notifications.length){
+
+html+='<h2>Уведомления</h2>';
+
+html+=card(d.notifications.map(n=>
+
+'<div class="line"><b>'+
+
+(n.is_read?'':'🔔 ')+esc(n.title)+
+
+'</b><p>'+esc(n.message)+'</p></div>'
+
+).join('')+
+
+'<button class="secondary" onclick="act(\'notifications/read\',{},\'Уведомления прочитаны\')">Отметить прочитанными</button>');
+
+}
+
+html+='<h2>Новости</h2>';
+
+html+=d.news.length?d.news.map(n=>card(
+
+'<span class="tag">НОВОСТИ</span>'+
+
+'<h3>'+esc(n.title)+'</h3>'+
+
+'<p>'+esc(n.content)+'</p>'
+
+)).join(''):empty('Пока нет новых объявлений.');
+
+return html;
+
+}
+
+// ПРОФИЛЬ
+
+function verificationInfo(status){
+
+if(status==='approved'){
+
+return '<p class="green">✓ Проверка пройдена. Повторно отправлять скриншот рубинов не нужно.</p>';
+
+}
+
+return '<p>Для первичной верификации отправь скриншот рубинов администратору, указав игровой ник и тег.</p>'+
+
+'<button class="secondary" onclick="contactAdmin()">💎 Отправить скриншот</button>';
+
+}
+
+function contactAdmin(){
+
+tg.openTelegramLink('https://t.me/Diawert');
+
+}
+
+async function renderProfile(){
+
+const d=await api('profile');
+
+me=d.user;
+
+friends=d.friends;
+
+let html='<h2>Мой профиль</h2>';
+
+html+=card(
+
+statusBadge(me.verification_status)+
+
+'<p>Telegram: '+esc(me.telegram_username?
+
+'@'+me.telegram_username:me.first_name)+'</p>'+
+
+'<label>Игровой ник</label>'+
+
+'<input id="nickname" maxlength="80" value="'+esc(me.game_nickname)+'" placeholder="Ник в Sunday City">'+
+
+'<label>Постоянный игровой тег</label>'+
+
+'<input id="gameTag" maxlength="80" value="'+esc(me.game_tag)+'" placeholder="Игровой тег">'+
+
+'<label>День рождения (необязательно)</label>'+
+
+'<input type="date" id="birthday" value="'+esc(me.birthday)+'">'+
+
+'<button onclick="saveProfile()">Сохранить профиль</button>'+
+
+verificationInfo(me.verification_status)
+
+);
+
+html+='<h2>Мои друзья</h2>'+
+
+'<p class="muted">Добавляй друзей, чтобы записывать их на пати. Каждый игрок проходит проверку один раз.</p>';
+
+html+=friends.map(f=>card(
+
+'<h3>'+esc(f.game_nickname)+'</h3>'+
+
+'<p>Тег: '+esc(f.game_tag)+'</p>'+
+
+statusBadge(f.verification_status)+
+
+verificationInfo(f.verification_status)
+
+)).join('');
+
+html+=card(
+
+'<h3>➕ Добавить друга</h3>'+
+
+'<label>Игровой ник</label>'+
+
+'<input id="friendNick" maxlength="80" placeholder="Ник друга">'+
+
+'<label>Игровой тег</label>'+
+
+'<input id="friendTag" maxlength="80" placeholder="Тег друга">'+
+
+'<label>День рождения (необязательно)</label>'+
+
+'<input id="friendBirthday" type="date">'+
+
+'<button onclick="addFriend()">Добавить</button>'
+
+);
+
+if(me.club_member || me.role==='admin'){
+
+html+='<button class="secondary" onclick="show(\'club\')">🏆 Мой клуб</button>';
+
+}
+
+if(me.role==='admin'){
+
+html+='<button onclick="show(\'admin\')">⚙️ Админ-панель</button>';
+
+}
+
+return html;
 
 }
 
 function saveProfile(){
 
-['nickname','gameTag','about'].forEach(k=>localStorage.setItem(k,document.getElementById(k).value));
+act('profile/save',{
 
-document.getElementById('saved').textContent='Профиль сохранён 💗';
+game_nickname:val('nickname'),
 
-refresh();
+game_tag:val('gameTag'),
 
-}
+birthday:val('birthday')
 
-function refresh(){
-
-[1,2].forEach(id=>{
-
-document.getElementById('event'+id).textContent=localStorage.getItem('event'+id)==='yes'?'✓ Вы записаны — отменить':'Записаться';
-
-});
-
-let v=localStorage.getItem('vote');
-
-document.getElementById('result').textContent=v?'Ваш голос: '+v:'Выберите удобное время';
-
-let name=localStorage.getItem('nickname');
-
-document.getElementById('welcome').textContent=name?'Привет, '+name+'! 💗':'Добро пожаловать!';
-
-document.getElementById('member').textContent=name?'Ваш профиль: '+name:'';
+},'Профиль сохранён 💗');
 
 }
 
-['nickname','gameTag','about'].forEach(k=>document.getElementById(k).value=localStorage.getItem(k)||'');
+function addFriend(){
 
-refresh();
+act('friends/add',{
 
-</script>
+game_nickname:val('friendNick'),
 
+game_tag:val('friendTag'),
 
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+birthday:val('friendBirthday')
 
-<script>
+},'Друг добавлен');
 
-async function connectTelegram() {
+}
 
-  const tg = window.Telegram?.WebApp;
+// ПАТИ
 
-  if (!tg || !tg.initData) {
+async function renderEvents(){
 
-    alert('Telegram: ' + Boolean(tg) + ', данные: ' + Boolean(tg?.initData));
+const [d,profile]=await Promise.all([
+
+api('parties'),api('profile')
+
+]);
+
+me=profile.user;
+
+friends=profile.friends;
+
+let html='<h2>🎉 Пати и мероприятия</h2>';
+
+if(!d.parties.length){
+
+return html+empty('Пока нет запланированных мероприятий.');
+
+}
+
+for(const p of d.parties){
+
+const bookings=d.bookings.filter(b=>b.party_id===p.id);
+
+const main=bookings.filter(b=>
+
+['booked','confirmed'].includes(b.status));
+
+const reserve=bookings.filter(b=>b.status==='reserve');
+
+const mine=bookings.filter(b=>b.mine);
+
+const open=p.status==='open' &&
+
+new Date(p.start_at).getTime()>Date.now();
+
+let content=
+
+statusBadge(open?'open':p.status==='open'?'closed':p.status)+
+
+'<h3>'+esc(p.title)+'</h3>'+
+
+'<p>📅 '+esc(dateText(p.start_at))+
+
+'\n📍 '+esc(p.location || 'Уточняется')+
+
+'\n💎 Награда: '+esc(p.reward)+
+
+'\n👥 Места: '+main.length+' / '+p.capacity+'</p>'+
+
+'<div class="bar"><i style="width:'+
+
+Math.min(100,100*main.length/p.capacity)+'%"></i></div>'+
+
+'<p>'+esc(p.description)+'</p>';
+
+if(p.rules){
+
+content+='<details><summary>Правила мероприятия</summary><p>'+
+
+esc(p.rules)+'</p></details>';
+
+}
+
+content+='<details><summary>Основной список ('+main.length+')</summary>'+
+
+(main.length?main.map((b,i)=>
+
+'<div class="line">'+(i+1)+'. '+esc(b.game_nickname)+
+
+(b.status==='confirmed'?' ✓':'')+'</div>'
+
+).join(''):'<p>Пока никто не записан.</p>')+
+
+'</details>';
+
+content+='<details><summary>Резерв ('+reserve.length+')</summary>'+
+
+(reserve.length?reserve.map((b,i)=>
+
+'<div class="line">'+(i+1)+'. '+esc(b.game_nickname)+'</div>'
+
+).join(''):'<p>Резерв пуст.</p>')+
+
+'</details>';
+
+if(mine.length){
+
+content+='<h3>Мои записи</h3>';
+
+for(const b of mine){
+
+content+='<div class="line"><b>'+
+
+esc(b.game_nickname)+'</b><p>'+
+
+statusBadge(b.status)+'</p>';
+
+if(open && b.status==='booked'){
+
+content+='<button onclick="confirmBooking('+b.id+')">Подтвердить участие</button>';
+
+}
+
+if(open){
+
+content+='<button class="danger" onclick="cancelBooking('+b.id+')">Отменить запись</button>';
+
+}
+
+content+='</div>';
+
+}
+
+}
+
+if(open && mine.length<3){
+
+if(me.verification_status==='approved'){
+
+content+='<label>Кого записываем?</label>'+
+
+'<select id="player'+p.id+'">'+
+
+'<option value="0">Себя — '+esc(me.game_nickname)+'</option>'+
+
+friends.filter(f=>f.verification_status==='approved')
+
+.map(f=>'<option value="'+f.id+'">'+
+
+esc(f.game_nickname)+'</option>').join('')+
+
+'</select>'+
+
+'<label class="check"><input type="checkbox" id="rules'+p.id+'">Я ознакомился с правилами мероприятия и принимаю их.</label>'+
+
+'<button onclick="book('+p.id+','+p.rules_version+')">'+
+
+(main.length>=p.capacity?'Записаться в резерв':'Записаться на пати')+
+
+'</button>';
+
+}else{
+
+content+='<p>Для записи необходимо пройти верификацию.</p>'+
+
+'<button class="secondary" onclick="show(\'profile\')">Пройти проверку</button>';
+
+}
+
+}
+
+html+=card(content);
+
+}
+
+return html;
+
+}
+
+function book(id,version){
+
+if(!$('rules'+id).checked){
+
+notify('Необходимо принять правила');
+
 return;
 
-  }
+}
 
-  tg.ready();
+act('parties/book',{
 
-  tg.expand();
+party_id:id,
 
-  try {
+friend_id:Number(val('player'+id)),
 
-    const response = await fetch('/api/auth', {
+rules_accepted:true,
 
-      method: 'POST',
+rules_version:version
 
-      headers: {
-
-        'Content-Type': 'application/json'
-
-      },
-
-      body: JSON.stringify({
-
-        initData: tg.initData
-
-      })
-
-    });
-
-    const data = await response.json();
-
-    if (!response.ok || !data.success) {
-
-      throw new Error(data.error || 'Ошибка входа');
-
-    }
-
-    window.currentUser = data.user;
-
-    document.getElementById('welcome').textContent =
-
-      'Привет, ' +
-
-      (data.user.game_nickname ||
-
-       data.user.first_name ||
-
-       'игрок') + '!';
-
-  } catch (error) {
-
-    alert('Ошибка авторизации: ' + error.message);
-
-  }
+},'Запись оформлена 💗');
 
 }
 
-connectTelegram();
+function cancelBooking(id){
+
+if(confirm('Отменить запись этого игрока?')){
+
+act('parties/cancel',{booking_id:id},'Запись отменена');
+
+}
+
+}
+
+function confirmBooking(id){
+
+act('parties/confirm',{booking_id:id},'Участие подтверждено');
+
+}
+
+// ГОЛОСОВАНИЯ
+
+async function renderPolls(){
+
+const d=await api('polls');
+
+let html='<h2>📊 Голосования</h2>';
+
+if(!d.polls.length)return html+empty('Пока нет голосований.');
+
+for(const p of d.polls){
+
+const options=d.options.filter(o=>o.poll_id===p.id);
+
+const voted=d.myVotes.find(v=>v.poll_id===p.id);
+
+const total=options.reduce((s,o)=>s+Number(o.votes),0);
+
+let content='<span class="tag">'+
+
+(p.status==='open'?'АКТИВНЫЙ ОПРОС':'ЗАВЕРШЁН')+
+
+'</span><h3>'+esc(p.question)+'</h3>';
+
+for(const o of options){
+
+const percent=total?Math.round(o.votes/total*100):0;
+
+content+='<div class="line"><b>'+esc(o.title)+
+
+(voted?.option_id===o.id?' ✓':'')+'</b>'+
+
+'<p class="muted">'+o.votes+' голосов · '+percent+'%</p>'+
+
+'<div class="bar"><i style="width:'+percent+'%"></i></div>';
+
+if(!voted && p.status==='open'){
+
+content+='<button onclick="vote('+p.id+','+o.id+')">Голосовать</button>';
+
+}
+
+content+='</div>';
+
+}
+
+content+='<p class="muted">Всего голосов: '+total+'</p>';
+
+html+=card(content);
+
+}
+
+return html;
+
+}
+
+function vote(poll,option){
+
+if(confirm('Подтвердить голос? Изменить его будет нельзя.')){
+
+act('polls/vote',{
+
+poll_id:poll,
+
+option_id:option
+
+},'Голос принят 💗');
+
+}
+
+}
+
+// УЧАСТНИКИ
+
+async function renderMembers(){
+
+const d=await api('members');
+
+return '<h2>👥 Участники сообщества</h2>'+
+
+'<p>Верифицированных игроков: '+d.members.length+'</p>'+
+
+(d.members.length?d.members.map(m=>card(
+
+'<h3>👤 '+esc(m.game_nickname)+'</h3>'+
+
+(m.club_member?'<span class="tag">Участник клуба</span>':'')+
+
+'<p class="green">✓ Верифицирован</p>'
+
+)).join(''):empty('Пока нет верифицированных игроков.'));
+
+}
+
+// МОЙ КЛУБ
+
+async function renderClub(){
+
+const d=await api('club');
+
+let html='<h2>🏆 Мой клуб</h2>'+
+
+'<p>Рейтинг за '+esc(d.period)+'</p>';
+
+html+=card('<h3>Топ-5 игроков</h3>'+
+
+(d.top.length?d.top.map((r,i)=>
+
+'<div class="line">'+
+
+(['🥇','🥈','🥉','4.','5.'][i])+' '+
+
+esc(r.game_nickname || 'Игрок')+
+
+' — <b>'+r.points+'</b></div>'
+
+).join(''):'<p>Рейтинг пока пуст.</p>'));
+
+html+=card('<h3>Необходимо подтянуть активность</h3>'+
+
+(d.behind.length?d.behind.map(r=>
+
+'<div class="line">'+esc(r.game_nickname || 'Игрок')+
+
+'<p>Баллы: '+r.points+' / '+r.target_points+
+
+'<br>Осталось: '+(r.target_points-r.points)+'</p></div>'
+
+).join(''):'<p>Нет игроков ниже установленной цели.</p>'));
+
+html+=card('<h3>Общий рейтинг</h3>'+
+
+d.rating.map((r,i)=>
+
+'<div class="line">'+(i+1)+'. '+
+
+esc(r.game_nickname || 'Игрок')+' — '+r.points+'</div>'
+
+).join(''));
+
+if(d.chats.length){
+
+html+='<h2>Чаты клуба</h2>';
+
+for(const c of d.chats){
+
+let link='';
+
+try{
+
+const u=new URL(c.link);
+
+if(u.protocol==='https:')link=u.href;
+
+}catch{}
+
+html+=card('<h3>'+esc(c.icon)+' '+esc(c.title)+'</h3>'+
+
+'<p>'+esc(c.description)+'</p>'+
+
+(link?'<a href="'+esc(link)+'">Открыть чат</a>':''));
+
+}
+
+}
+
+html+='<button class="secondary" onclick="show(\'profile\')">Назад в профиль</button>';
+
+return html;
+
+}
+
+// АДМИН-ПАНЕЛЬ
+
+async function renderAdmin(){
+
+if(me?.role!=='admin')throw new Error('Нет доступа');
+
+const [users,events,polls,home]=await Promise.all([
+
+api('admin/users'),
+
+api('parties'),
+
+api('polls'),
+
+api('home')
+
+]);
+
+let html='<h2>⚙️ Админ-панель</h2>'+
+
+'<p>Управление сообществом «Своя лига».</p>';
+
+html+=card(
+
+'<h3>🎉 Создать пати</h3>'+
+
+'<label>Название мероприятия</label>'+
+
+'<input id="partyTitle" placeholder="Пати №...">'+
+
+'<label>Дата и время по Москве</label>'+
+
+'<input type="datetime-local" id="partyDate">'+
+
+'<label>Локация</label>'+
+
+'<input id="partyLocation">'+
+
+'<label>Награда в рубинах</label>'+
+
+'<input type="number" min="0" id="partyReward" value="0">'+
+
+'<label>Количество мест</label>'+
+
+'<input type="number" min="1" max="500" id="partyCapacity" value="23">'+
+
+'<label>Описание</label>'+
+
+'<textarea id="partyDescription"></textarea>'+
+
+'<label>Правила мероприятия</label>'+
+
+'<textarea id="partyRules"></textarea>'+
+
+'<button onclick="createParty()">Опубликовать пати</button>'
+
+);
+
+html+=card('<h3>Управление пати</h3>'+
+
+(events.parties.length?events.parties.map(p=>
+
+'<div class="line"><b>'+esc(p.title)+'</b>'+
+
+'<p>'+esc(dateText(p.start_at))+'</p>'+
+
+statusBadge(p.status)+
+
+'<select id="partyStatus'+p.id+'">'+
+
+['open','closed','completed','cancelled'].map(s=>
+
+'<option value="'+s+'" '+(p.status===s?'selected':'')+'>'+
+
+esc(statusText(s))+'</option>'
+
+).join('')+'</select>'+
+
+'<button class="secondary" onclick="changeParty('+p.id+')">Изменить статус</button></div>'
+
+).join(''):'<p>Мероприятий пока нет.</p>'));
+
+html+=card(
+
+'<h3>📢 Опубликовать новость</h3>'+
+
+'<label>Заголовок</label>'+
+
+'<input id="newsTitle">'+
+
+'<label>Текст новости</label>'+
+
+'<textarea id="newsContent"></textarea>'+
+
+'<button onclick="createNews()">Опубликовать</button>'+
+
+'<details><summary>Управление новостями</summary>'+
+
+home.news.map(n=>
+
+'<div class="line">'+esc(n.title)+
+
+'<button class="danger" onclick="deleteNews('+n.id+')">Удалить</button></div>'
+
+).join('')+'</details>'
+
+);
+
+html+=card(
+
+'<h3>📊 Создать голосование</h3>'+
+
+'<label>Вопрос</label>'+
+
+'<input id="pollQuestion">'+
+
+'<label>Варианты ответа — каждый с новой строки</label>'+
+
+'<textarea id="pollOptions" placeholder="Первый вариант&#10;Второй вариант"></textarea>'+
+
+'<button onclick="createPoll()">Запустить голосование</button>'+
+
+'<details><summary>Управление опросами</summary>'+
+
+polls.polls.map(p=>
+
+'<div class="line">'+esc(p.question)+
+
+(p.status==='open'?
+
+'<button class="secondary" onclick="closePoll('+p.id+')">Завершить опрос</button>':
+
+'<p>Завершён</p>')+'</div>'
+
+).join('')+'</details>'
+
+);
+
+html+='<h2>💎 Верификация игроков</h2>';
+
+const players=[
+
+...users.users.map(u=>({...u,type:'user'})),
+
+...users.friends.map(f=>({...f,type:'friend'}))
+
+];
+
+const pending=players.filter(p=>
+
+p.verification_status==='pending' && p.game_tag
+
+);
+
+html+=card('<h3>Ожидают проверки: '+pending.length+'</h3>'+
+
+'<p>Одобряй игрока только после получения скриншота рубинов в Telegram.</p>'+
+
+(pending.length?pending.map(playerAdmin).join(''):
+
+'<p>Новых заявок нет.</p>'));
+
+html+=card('<details><summary>Все игроки ('+players.length+')</summary>'+
+
+players.map(playerAdmin).join('')+'</details>');
+
+html+='<h2>👥 Управление клубом</h2>';
+
+html+=card(users.users.map(u=>
+
+'<div class="line"><b>'+
+
+esc(u.game_nickname || u.first_name || 'Игрок')+
+
+'</b><p>'+esc(u.telegram_username?'@'+u.telegram_username:'')+'</p>'+
+
+'<button class="secondary" onclick="setClub('+u.id+','+
+
+(!u.club_member)+')">'+
+
+(u.club_member?'Убрать из клуба':'Добавить в клуб')+
+
+'</button></div>'
+
+).join(''));
+
+html+=card(
+
+'<h3>🏆 Обновить рейтинг</h3>'+
+
+'<label>Участник клуба</label>'+
+
+'<select id="ratingUser">'+
+
+users.users.filter(u=>u.club_member).map(u=>
+
+'<option value="'+u.id+'">'+
+
+esc(u.game_nickname || u.first_name)+'</option>'
+
+).join('')+'</select>'+
+
+'<label>Месяц</label>'+
+
+'<input type="month" id="ratingPeriod" value="'+
+
+new Date().toISOString().slice(0,7)+'">'+
+
+'<label>Набранные баллы</label>'+
+
+'<input type="number" min="0" id="ratingPoints" value="0">'+
+
+'<label>Цель по баллам</label>'+
+
+'<input type="number" min="0" id="ratingTarget" value="0">'+
+
+'<button onclick="saveRating()">Сохранить рейтинг</button>'
+
+);
+
+html+='<button class="secondary" onclick="show(\'profile\')">Назад в профиль</button>';
+
+return html;
+
+}
+
+function playerAdmin(p){
+
+return '<div class="line"><b>'+
+
+esc(p.game_nickname || p.first_name || 'Без ника')+
+
+'</b><p>Тег: '+esc(p.game_tag || 'Не указан')+
+
+'\nTelegram: '+esc(p.telegram_username?
+
+'@'+p.telegram_username:'Не указан')+
+
+'\n'+(p.type==='friend'?'Добавленный друг':'Пользователь')+
+
+'</p>'+statusBadge(p.verification_status)+
+
+'<button onclick="verifyPlayer(\''+p.type+'\','+p.id+',\'approved\')">✓ Одобрить</button>'+
+
+'<div class="row">'+
+
+'<button class="danger" onclick="verifyPlayer(\''+p.type+'\','+p.id+',\'rejected\')">Отклонить</button>'+
+
+'<button class="secondary" onclick="verifyPlayer(\''+p.type+'\','+p.id+',\'pending\')">Сбросить</button>'+
+
+'</div></div>';
+
+}
+
+function verifyPlayer(type,id,status){
+
+if(!confirm('Изменить статус верификации игрока?'))return;
+
+act('admin/verify',{type,id,status},'Статус изменён');
+
+}
+
+function setClub(id,value){
+
+act('admin/club-member',{
+
+user_id:id,
+
+club_member:value
+
+},'Список клуба обновлён');
+
+}
+
+function createParty(){
+
+if(!val('partyDate')){
+
+notify('Укажи дату и время');
+
+return;
+
+}
+
+act('admin/party/create',{
+
+title:val('partyTitle'),
+
+start_at:val('partyDate')+':00+03:00',
+
+location:val('partyLocation'),
+
+reward:Number(val('partyReward')),
+
+capacity:Number(val('partyCapacity')),
+
+description:val('partyDescription'),
+
+rules:val('partyRules')
+
+},'Пати опубликовано 🎉');
+
+}
+
+function changeParty(id){
+
+act('admin/party/status',{
+
+party_id:id,
+
+status:val('partyStatus'+id)
+
+},'Статус обновлён');
+
+}
+
+function createNews(){
+
+act('admin/news/create',{
+
+title:val('newsTitle'),
+
+content:val('newsContent')
+
+},'Новость опубликована');
+
+}
+
+function deleteNews(id){
+
+if(confirm('Удалить новость?')){
+
+act('admin/news/delete',{id},'Новость удалена');
+
+}
+
+}
+
+function createPoll(){
+
+act('admin/poll/create',{
+
+question:val('pollQuestion'),
+
+options:val('pollOptions').split('\n')
+
+.map(s=>s.trim()).filter(Boolean)
+
+},'Голосование запущено');
+
+}
+
+function closePoll(id){
+
+if(confirm('Завершить голосование?')){
+
+act('admin/poll/close',{poll_id:id},'Опрос завершён');
+
+}
+
+}
+
+function saveRating(){
+
+if(!val('ratingUser')){
+
+notify('Выбери участника клуба');
+
+return;
+
+}
+
+act('admin/rating/save',{
+
+user_id:Number(val('ratingUser')),
+
+period:val('ratingPeriod'),
+
+points:Number(val('ratingPoints')),
+
+target_points:Number(val('ratingTarget'))
+
+},'Рейтинг сохранён');
+
+}
+
+// ЗАПУСК
+
+async function start(){
+
+if(!tg || !tg.initData){
+
+$('home').innerHTML=card(
+
+'<h3>Открой приложение через Telegram</h3>'+
+
+'<p>Для входа воспользуйся нашим ботом.</p>'+
+
+'<a href="https://t.me/SvoyaLigaSundayBot">Открыть бота</a>'
+
+);
+
+return;
+
+}
+
+tg.ready();
+
+tg.expand();
+
+try{
+
+const d=await api('auth');
+
+me=d.user;
+
+await show('home');
+
+}catch(e){
+
+$('home').innerHTML=empty(e.message)+
+
+'<button onclick="start()">Повторить вход</button>';
+
+}
+
+}
+
+start();
 
 </script>
+
 </body>
 
 </html>
