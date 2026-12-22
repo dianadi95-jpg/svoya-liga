@@ -283,7 +283,8 @@ async function connectTelegram() {
 
   if (!tg || !tg.initData) {
 
-    return;
+    alert('Telegram: ' + Boolean(tg) + ', данные: ' + Boolean(tg?.initData));
+return;
 
   }
 
