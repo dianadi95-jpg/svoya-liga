@@ -312,7 +312,13 @@ margin:14px 0;
 :root{--bg:#200d24;--card:#35172e;--pink:#ff8db8;--muted:#e1b8cf;--border:#81405f}
 body{background:radial-gradient(ellipse at top right,#652b51 0,transparent 45%),linear-gradient(155deg,#35152e,#160a20 75%);min-height:100vh}
 header{text-align:center;background:transparent;padding:16px 12px 0;border-radius:0}header h1{font-family:Georgia,serif;font-style:italic;color:#ffd69a;font-size:36px;text-shadow:0 2px 8px #b15a38}header p{display:none}header small{letter-spacing:2px;color:#ffd1a4}main{padding:12px 12px 115px}.card{background:linear-gradient(145deg,#50243e,#291328);box-shadow:0 4px 14px #0003;border-radius:18px}button{background:linear-gradient(110deg,#f36b9d,#ffacc1);color:#31132b}nav{background:#251022!important;border-top:1px solid #884462!important;padding-bottom:env(safe-area-inset-bottom)}nav button{color:#ead4e0!important}nav button.active{color:#ff78a9!important}nav svg{width:24px;height:24px;display:block;margin:auto auto 4px}.quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:16px 0}.quick button{margin:0;min-width:0;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:4px;background:linear-gradient(150deg,#592a48,#271125);border:1px solid #a35479;color:#fff;font-size:clamp(10px,2.9vw,14px);border-radius:16px}.quick svg{width:34px;height:34px;color:#ffc39d;filter:drop-shadow(0 0 4px #f77a9b55)}.nextparty{display:flex;align-items:center;text-align:left;gap:12px;background:linear-gradient(120deg,#81324e,#54213e);border:1px solid #e477a0;color:white;margin:0 0 15px}.nextparty svg{width:32px;height:32px;color:#ffbe69;flex-shrink:0}.nextparty small{display:block;color:#ffe1ed}.hero-art{width:100%;display:block;border-radius:18px;max-height:240px;object-fit:cover;object-position:center}.welcome{margin:12px 0 4px;font-size:25px}.welcome+p{margin:6px 0}.subtabs{display:flex;gap:6px;margin:10px 0}.subtabs button{font-size:12px;padding:10px 3px}.subtabs .selected{outline:2px solid #ffd1a4} 
-</style>
+
+body{background:radial-gradient(ellipse at 50% 20%,#591d43 0%,#260d26 42%,#150916 85%);min-height:100vh;--border:#8b365e;--pink:#ff87bb}
+body[data-page="home"] header,body[data-page="club"] header{display:none}
+.approved-banner{display:block;width:calc(100% + 24px);max-width:none;margin:-12px -12px 0;mask-image:linear-gradient(#000 94%,transparent);-webkit-mask-image:linear-gradient(#000 94%,transparent)}
+.welcome{text-align:center;margin:4px 0;font-size:26px}.welcome+p{text-align:center;color:#fff0f5;font-size:14px}
+.quick{gap:9px;margin:17px 0 20px}.quick button{position:relative;overflow:hidden;border:1px solid #ff83b7;background:radial-gradient(ellipse at 100% 100%,#e82d7b99,transparent 46%),linear-gradient(145deg,#74304e,#260c25 55%,#4a1735);box-shadow:inset 0 0 12px #ff5ba755,0 0 9px #ed398e55;color:white}.quick button:before{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-conic-gradient(from 220deg at 0% 100%,transparent 0deg 12deg,#c55c842c 13deg 18deg,transparent 19deg 29deg);mask-image:linear-gradient(135deg,#000,transparent 45%,transparent 70%,#000)}.quick svg,.nextparty svg{color:#ffd17b;filter:drop-shadow(0 1px 0 #9e4c10) drop-shadow(0 0 4px #ff9a39);stroke-width:1.9}.nextparty{background:linear-gradient(115deg,#a63265,#491535);border:1px solid #ff8bbb;box-shadow:inset 0 0 12px #ff65a855,0 0 12px #ff3c8b44}.card{border-color:#a44c78;background:linear-gradient(145deg,#4d1839,#251025)}nav{border-top:1px solid #d45a91!important;background:linear-gradient(#39142f,#210b20)!important;box-shadow:0 -3px 20px #ec3a8022}nav button.active{background:radial-gradient(ellipse at bottom,#d72a7866,transparent 70%);text-shadow:0 0 9px #ff438d}nav button.active svg{filter:drop-shadow(0 0 5px #ff438d)}
+.event-cover{width:100%;aspect-ratio: 2.5/1;object-fit:cover;border-radius:16px;margin-bottom:12px;display:block}.camp-choice.selected{border:2px solid #ffd28c;background:#71304f}.camp-choice{margin:5px 0}.camp-admin{margin-top:12px}</style>
 
 </head>
 
@@ -350,7 +356,7 @@ header{text-align:center;background:transparent;padding:16px 12px 0;border-radiu
 
 <section id="admin"></section>
 
-<section id="records"></section><section id="chats"></section><section id="guides"></section><section id="schedule"></section><section id="news"></section><section id="more"></section></main>
+<section id="records"></section><section id="chats"></section><section id="guides"></section><section id="schedule"></section><section id="news"></section><section id="more"></section><section id="notifications"></section></main>
 
 <nav><button data-page="home" onclick="show('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Главная</button><button data-page="events" onclick="show('events')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 6 3-3 3 2 3-3"/></svg>Пати</button><button data-page="records" onclick="show('records')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 22v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3c3 1 3 4 3 8"/></svg>Записи</button><button data-page="chats" onclick="show('chats')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4z"/></svg>Чаты</button><button data-page="club" onclick="show('club')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 4 5 5-7 5 7 4-5-3 13H6zM6 22h12"/></svg>Клуб</button></nav>
 
@@ -563,6 +569,7 @@ return 'голосов';
 async function show(next,scroll=true){
 
 page=next;
+document.body.dataset.page=next;
 
 const version=++viewVersion;
 
@@ -604,7 +611,7 @@ profile:renderProfile,
 
 club:renderClub,
 
-admin:renderAdmin, records:()=>renderEvents("mine"), chats:renderChats, guides:renderGuides, schedule:renderSchedule, news:renderNews, more:renderMore
+admin:renderAdmin, records:()=>renderEvents("mine"), chats:renderChats, guides:renderGuides, schedule:renderSchedule, news:renderNews, more:renderMore, notifications:renderNotifications
 
 };
 
@@ -636,7 +643,7 @@ me=d.user;
 
 const parties=await api('parties').catch(()=>null);
 const next=parties?.parties.find(p=>p.status==='open' && new Date(p.start_at).getTime()>Date.now());
-let html='<h2 class="welcome">Привет, '+esc(me.first_name || me.game_nickname || 'игрок')+'! ♡</h2><p>Добро пожаловать в наше сообщество по игре Sunday City!</p>';
+let html='<img class="approved-banner" src="/home-final.webp" alt="Своя лига — сообщество"><h2 class="welcome">Привет, '+esc(me.first_name || me.game_nickname || 'игрок')+'! ♡</h2><p>Добро пожаловать в наше сообщество по игре Sunday City!</p>';
 html+='<div class="quick">'+[['events','Пати'],['club','Клуб'],['guides','Гайды'],['chats','Чаты'],['schedule','Расписание'],['polls','Активности'],['news','События'],['more','Ещё']].map(([k,t])=>'<button onclick="show(\''+k+'\')">'+uiIcons[k]+esc(t)+'</button>').join('')+'</div>';
 html+='<button class="nextparty" onclick="show(\'events\')">'+uiIcons.flame+'<span><b>Ближайшая пати</b><small>'+esc(next?dateText(next.start_at)+' · '+next.reward+' рубинов':'Пока нет открытых пати')+'</small></span><span style="margin-left:auto">›</span></button>';
 if(me.verification_status!=='approved'){
@@ -653,18 +660,12 @@ html+=card(
 
 }
 
-if(me.club_member || me.role==='admin'){
-
-html+='<button class="secondary" onclick="show(\'club\')">🏆 Мой клуб</button>';
-
+return html;
 }
 
-if(me.role==='admin'){
-
-html+='<button class="secondary" onclick="show(\'admin\')">⚙️ Админ-панель</button>';
-
-}
-
+async function renderNotifications(){
+const d=await api('home');
+let html='<h2>Уведомления</h2>';
 if(d.notifications.length){
 
 html+='<h2>Уведомления</h2>';
@@ -683,18 +684,7 @@ html+=card(d.notifications.map(n=>
 
 }
 
-html+='<h2>Новости</h2>';
-
-html+=d.news.length?d.news.map(n=>card(
-
-'<span class="tag">НОВОСТИ</span>'+
-
-'<h3>'+esc(n.title)+'</h3>'+
-
-'<p>'+esc(n.content)+'</p>'
-
-)).join(''):empty('Пока нет новых объявлений.');
-
+if(!d.notifications.length)html+=empty('Нет уведомлений.');
 return html;
 
 }
@@ -931,7 +921,7 @@ name:f.game_nickname
 
 }
 
-let content=
+let content='<img class="event-cover" src="/party.webp" alt="Пати">'+
 
 statusBadge(open?'open':p.status==='open'?'closed':p.status)+
 
@@ -1239,13 +1229,36 @@ return '<h2>👥 Участники сообщества</h2>'+
 
 // МОЙ КЛУБ
 
+
+const campLabels={yes:'Буду на костре',no:'Не смогу прийти',maybe:'Пока не знаю'};
+function campForm(c={}){
+ const id=Number(c.id)||0, prefix='cf'+id;
+ const dt=c.start_at?new Date(new Date(c.start_at).getTime()+10800000).toISOString().slice(0,16):'';
+ return '<div class="camp-admin"><label>Название</label><input id="'+prefix+'title" value="'+esc(c.title||'Сбор у костра')+'"><label>Дата и время (МСК)</label><input type="datetime-local" id="'+prefix+'date" value="'+esc(dt)+'"><label>Локация</label><input id="'+prefix+'location" value="'+esc(c.location||'')+'"><label>Описание</label><textarea id="'+prefix+'desc">'+esc(c.description||'')+'</textarea><button onclick="saveCamp('+id+')">'+(id?'Сохранить изменения':'Создать костёр')+'</button></div>';
+}
+function saveCamp(id){const p='cf'+id;if(!val(p+'date'))return notify('Укажи дату и время');return act('admin/campfires/save',{id,title:val(p+'title'),start_at:val(p+'date')+':00+03:00',location:val(p+'location'),description:val(p+'desc')},'Костёр сохранён');}
+function campfireCards(items,adminView){
+ const active=c=>c.status==='active'&&new Date(c.start_at).getTime()>Date.now();
+ const render=c=>{const id=Number(c.id);let h='<img class="event-cover" src="/campfire.webp" alt="Костёр"><h3>'+esc(c.title)+'</h3><p>📅 '+esc(dateText(c.start_at))+'</p><p>'+esc(c.location||'')+'</p><p>'+esc(c.description||'')+'</p>';
+ if(c.status==='cancelled')h+='<p>Сбор отменён</p>';else if(!active(c))h+='<p>Сбор завершён</p>';
+ if(adminView){h+='<button onclick="campStats('+id+')">Статистика посещаемости</button><div id="campstats'+id+'"></div>';if(active(c))h+='<details><summary>Редактировать</summary>'+campForm(c)+'</details><button class="secondary" onclick="cancelCamp('+id+')">Отменить сбор</button>';}
+ else {if(c.my_response)h+='<p>Твой ответ: '+esc(campLabels[c.my_response])+'</p>';if(active(c))h+=Object.entries(campLabels).map(([k,t])=>'<button class="secondary camp-choice '+(c.my_response===k?'selected':'')+'" onclick="respondCamp('+id+',\''+k+'\')">'+t+'</button>').join('')+'<p class="muted">Ответ видит только администратор.</p>';}
+ return card(h);};
+ return (items.filter(active).map(render).join('')||'<p>Нет ближайших костров.</p>')+'<details><summary>Архив костров</summary>'+(items.filter(c=>!active(c)).map(render).join('')||'<p>Архив пуст.</p>')+'</details>';
+}
+function respondCamp(id,response){return act('campfires/respond',{campfire_id:id,response},'Ответ сохранён');}
+function cancelCamp(id){if(confirm('Отменить этот костёр?'))return act('admin/campfires/cancel',{id},'Сбор отменён');}
+async function campStats(id){try{const d=await api('admin/campfires/stats',{campfire_id:id});const el=$('campstats'+id);if(!el)return;el.innerHTML='<p>Ответили: '+(d.total-d.counts.unanswered)+' из '+d.total+'</p>'+[['yes','Будут'],['no','Не смогут'],['maybe','Пока не знают'],['unanswered','Не ответили']].map(([k,t])=>'<details><summary>'+t+': '+d.counts[k]+'</summary>'+d.members.filter(u=>k==='unanswered'?!u.response:u.response===k).map(u=>'<div class="line">'+esc(u.game_nickname||u.first_name||'Игрок '+u.id)+'</div>').join('')+'</details>').join('');}catch(e){notify(e.message);}}
+
 async function renderClub(){
 
 const d=await api('club');
+const camp=await api('campfires/list');
 
-let html='<h2>🏆 Мой клуб</h2>'+
+let html='<img class="approved-banner" src="/club-final.webp" alt="Своя лига — клуб"><h2>Наш клуб</h2>'+
 
 '<p>Рейтинг за '+esc(d.period)+'</p>';
+html+=card('<details open><summary>🔥 Расписание костров</summary>'+campfireCards(camp.campfires,false)+'</details>');
 
 html+=card('<h3>Топ-5 игроков</h3>'+
 
@@ -1344,10 +1357,13 @@ api('admin/rules')
 ]);
 
 generalRules=rulesData.rules || '';
+const camp=await api('campfires/list');
 
 let html='<h2>⚙️ Админ-панель</h2>'+
 
 '<p>Управление сообществом «Своя лига».</p>';
+
+html+=card('<h3>🔥 Управление кострами</h3>'+campForm()+campfireCards(camp.campfires,true));
 
 // ОБЩИЕ ПРАВИЛА
 
@@ -1831,7 +1847,7 @@ async function eventTab(mode){const target=page;const v=++viewVersion;try{const 
 async function renderNews(){const d=await api('home');return '<h2>События</h2>'+ (d.news.length?d.news.map(n=>card('<h3>'+esc(n.title)+'</h3><p>'+esc(n.content)+'</p>')).join(''):empty('Пока нет новостей.'));}
 async function renderSchedule(){const d=await api('parties');return '<h2>Расписание</h2>'+ (d.parties.filter(p=>new Date(p.start_at)>new Date()&&p.status!=='cancelled').map(p=>card('<h3>'+esc(p.title)+'</h3><p>'+esc(dateText(p.start_at))+'</p><button onclick="show(\'events\')">К пати</button>')).join('')||empty('Нет ближайших мероприятий.'));}
 async function renderGuides(){return '<h2>Гайды</h2>'+empty('Здесь будут полезные материалы по игре Sunday City.');}
-async function renderMore(){return '<h2>Ещё</h2>'+[['profile','Профиль и друзья'],['members','Игроки'],['home','Уведомления'],['polls','Голосования'],...(me?.role==='admin'?[['admin','Админ-панель']]:[])].map(([k,t])=>card('<button onclick="show(\''+k+'\')">'+t+'</button>')).join('');}
+async function renderMore(){return '<h2>Ещё</h2>'+[['profile','Профиль и друзья'],['members','Игроки'],['notifications','Уведомления'],['polls','Голосования'],...(me?.role==='admin'?[['admin','Админ-панель']]:[])].map(([k,t])=>card('<button onclick="show(\''+k+'\')">'+t+'</button>')).join('');}
 async function renderChats(){if(!me?.club_member && me?.role!=='admin')return '<h2>Чаты</h2>'+empty('Список чатов пока доступен только участникам клуба.');const d=await api('club');return '<h2>Чаты</h2>'+ (d.chats.map(c=>{let link='';try{const u=new URL(c.link);if(u.protocol==='https:')link=u.href;}catch{}return card('<h3>'+esc(c.title)+'</h3><p>'+esc(c.description)+'</p>'+(link?'<a href="'+esc(link)+'">Открыть чат</a>':''));}).join('')||empty('Чаты пока не добавлены.'));}
 
 // ЗАПУСК
