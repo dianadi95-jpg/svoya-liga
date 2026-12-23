@@ -82,7 +82,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "3.1"
+          version: "3.1.1"
         });
       }
 
@@ -145,6 +145,51 @@ export default {
 
       if (path === "/api/auth") {
         return ok({ user: me });
+      }
+
+      // КОСТРЫ: личные ответы и закрытая статистика
+      const clubAccess = Number(me.club_member) === 1 || admin;
+      if (path.startsWith("/api/campfires/") && !clubAccess) {
+        return fail("Раздел для участников клуба", 403);
+      }
+      if (path === "/api/campfires/list") {
+        return ok({ campfires: await all(`
+          SELECT c.*, r.response AS my_response FROM campfires c
+          LEFT JOIN campfire_responses r ON r.campfire_id=c.id AND r.user_id=?
+          ORDER BY c.start_at DESC`, me.id) });
+      }
+      if (path === "/api/campfires/respond") {
+        const id = Number(body.campfire_id);
+        if (!Number.isSafeInteger(id) || !["yes","no","maybe"].includes(body.response)) return fail("Неверный ответ");
+        const result = await run(`INSERT INTO campfire_responses (campfire_id,user_id,response)
+          SELECT id,?,? FROM campfires WHERE id=? AND status='active' AND julianday(start_at)>julianday('now')
+          ON CONFLICT(campfire_id,user_id) DO UPDATE SET response=excluded.response,updated_at=CURRENT_TIMESTAMP`, me.id,body.response,id);
+        if (!result.meta.changes) return fail("Сбор закрыт");
+        return ok({});
+      }
+      if (path === "/api/admin/campfires/save") {
+        const title=clean(body.title,150)||"Сбор у костра";
+        const date=new Date(body.start_at);
+        if (!Number.isFinite(date.getTime()) || date.getTime()<=Date.now()) return fail("Укажите будущую дату");
+        const args=[title,date.toISOString(),clean(body.location),clean(body.description,4000)];
+        if (body.id) {
+          const result=await run("UPDATE campfires SET title=?,start_at=?,location=?,description=? WHERE id=? AND status='active' AND julianday(start_at)>julianday('now')",...args,Number(body.id));
+          if (!result.meta.changes) return fail("Сбор недоступен для изменения");
+        } else await run("INSERT INTO campfires(title,start_at,location,description) VALUES(?,?,?,?)",...args);
+        return ok({});
+      }
+      if (path === "/api/admin/campfires/cancel") {
+        await run("UPDATE campfires SET status='cancelled' WHERE id=? AND status='active' AND julianday(start_at)>julianday('now')",Number(body.id));
+        return ok({});
+      }
+      if (path === "/api/admin/campfires/stats") {
+        const id=Number(body.campfire_id);
+        const campfire=await first("SELECT * FROM campfires WHERE id=?",id);
+        if (!campfire) return fail("Сбор не найден",404);
+        const members=await all(`SELECT u.id,u.game_nickname,u.first_name,r.response
+          FROM users u LEFT JOIN campfire_responses r ON r.user_id=u.id AND r.campfire_id=?
+          WHERE u.club_member=1 ORDER BY u.game_nickname,u.id`,id);
+        return ok({campfire,members,total:members.length,counts:{yes:members.filter(u=>u.response==='yes').length,no:members.filter(u=>u.response==='no').length,maybe:members.filter(u=>u.response==='maybe').length,unanswered:members.filter(u=>!u.response).length}});
       }
 
       // ОБЩИЕ ПРАВИЛА ПАТИ
