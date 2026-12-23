@@ -168,7 +168,7 @@ export default {
       }
       if(path === "/api/admin/logs") {
         if(!owner)return fail("Только владелец",403);
-        return ok({logs:await all("SELECT l.*,u.game_nickname FROM admin_logs l JOIN users u ON u.id=l.admin_id ORDER BY l.id DESC LIMIT 100")});
+        return ok({logs:await all("SELECT l.*,COALESCE(u.game_nickname,u.first_name) AS game_nickname,p.title AS party_title FROM admin_logs l JOIN users u ON u.id=l.admin_id LEFT JOIN parties p ON l.action IN ('party/status','party/edit') AND p.id=CASE WHEN json_valid(l.details) THEN json_extract(l.details,'$.id') END ORDER BY l.id DESC LIMIT 100")});
       }
       if(path === "/api/chats") return ok({chats:await all("SELECT * FROM chats WHERE is_visible=1 AND (club_only=0 OR ?=1) ORDER BY sort_order,id",clubAccess?1:0)});
       if(path === "/api/admin/chats") return ok({chats:await all("SELECT * FROM chats ORDER BY sort_order,id")});
@@ -689,8 +689,8 @@ export default {
       if (path === "/api/admin/users") {
         return ok({
           users: await all(`
-            SELECT * FROM users ORDER BY id DESC
-          `),
+            SELECT *, CASE WHEN id = ? THEN 1 ELSE 0 END AS is_owner FROM users ORDER BY id DESC
+          `, Number(ownerSetting?.value || 0)),
           friends: await all(`
             SELECT f.*, u.telegram_username
             FROM friends f
@@ -746,7 +746,7 @@ export default {
       }
 
       if (path === "/api/admin/club-member") {
-        if(String(body.user_id)===String(ownerSetting?.value) && !owner)return fail("Нет доступа",403);
+        if(String(body.user_id)===String(ownerSetting?.value) && (body.club_member !== true || !owner))return fail("Нельзя исключить владельца клуба",403);
         await run(`
           UPDATE users SET club_member = ?
           WHERE id = ?
