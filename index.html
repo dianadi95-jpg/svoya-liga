@@ -308,6 +308,10 @@ margin:14px 0;
 
 #generalRules,#partyRules{min-height:240px}
 
+
+:root{--bg:#200d24;--card:#35172e;--pink:#ff8db8;--muted:#e1b8cf;--border:#81405f}
+body{background:radial-gradient(ellipse at top right,#652b51 0,transparent 45%),linear-gradient(155deg,#35152e,#160a20 75%);min-height:100vh}
+header{text-align:center;background:transparent;padding:16px 12px 0;border-radius:0}header h1{font-family:Georgia,serif;font-style:italic;color:#ffd69a;font-size:36px;text-shadow:0 2px 8px #b15a38}header p{display:none}header small{letter-spacing:2px;color:#ffd1a4}main{padding:12px 12px 115px}.card{background:linear-gradient(145deg,#50243e,#291328);box-shadow:0 4px 14px #0003;border-radius:18px}button{background:linear-gradient(110deg,#f36b9d,#ffacc1);color:#31132b}nav{background:#251022!important;border-top:1px solid #884462!important;padding-bottom:env(safe-area-inset-bottom)}nav button{color:#ead4e0!important}nav button.active{color:#ff78a9!important}nav svg{width:24px;height:24px;display:block;margin:auto auto 4px}.quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:16px 0}.quick button{margin:0;min-width:0;aspect-ratio:1/1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:4px;background:linear-gradient(150deg,#592a48,#271125);border:1px solid #a35479;color:#fff;font-size:clamp(10px,2.9vw,14px);border-radius:16px}.quick svg{width:34px;height:34px;color:#ffc39d;filter:drop-shadow(0 0 4px #f77a9b55)}.nextparty{display:flex;align-items:center;text-align:left;gap:12px;background:linear-gradient(120deg,#81324e,#54213e);border:1px solid #e477a0;color:white;margin:0 0 15px}.nextparty svg{width:32px;height:32px;color:#ffbe69;flex-shrink:0}.nextparty small{display:block;color:#ffe1ed}.hero-art{width:100%;display:block;border-radius:18px;max-height:240px;object-fit:cover;object-position:center}.welcome{margin:12px 0 4px;font-size:25px}.welcome+p{margin:6px 0}.subtabs{display:flex;gap:6px;margin:10px 0}.subtabs button{font-size:12px;padding:10px 3px}.subtabs .selected{outline:2px solid #ffd1a4} 
 </style>
 
 </head>
@@ -318,9 +322,9 @@ margin:14px 0;
 
 <header>
 
-<small>SUNDAY CITY • COMMUNITY</small>
+<small>♛ SUNDAY CITY · СООБЩЕСТВО</small>
 
-<h1>Своя лига 💗</h1>
+<h1>Своя лига</h1>
 
 <p>Твои люди. Твоя игра. Твоя лига.</p>
 
@@ -346,21 +350,9 @@ margin:14px 0;
 
 <section id="admin"></section>
 
-</main>
+<section id="records"></section><section id="chats"></section><section id="guides"></section><section id="schedule"></section><section id="news"></section><section id="more"></section></main>
 
-<nav>
-
-<button data-page="home" class="active" onclick="show('home')"><span>🏠</span>Главная</button>
-
-<button data-page="events" onclick="show('events')"><span>🎉</span>Пати</button>
-
-<button data-page="polls" onclick="show('polls')"><span>📊</span>Опросы</button>
-
-<button data-page="members" onclick="show('members')"><span>👥</span>Участники</button>
-
-<button data-page="profile" onclick="show('profile')"><span>👤</span>Профиль</button>
-
-</nav>
+<nav><button data-page="home" onclick="show('home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-6v-7H9v7H3z"/></svg>Главная</button><button data-page="events" onclick="show('events')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 6 3-3 3 2 3-3"/></svg>Пати</button><button data-page="records" onclick="show('records')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M2 22v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3c3 1 3 4 3 8"/></svg>Записи</button><button data-page="chats" onclick="show('chats')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4z"/></svg>Чаты</button><button data-page="club" onclick="show('club')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 6 4 5 5-7 5 7 4-5-3 13H6zM6 22h12"/></svg>Клуб</button></nav>
 
 <script>
 
@@ -612,7 +604,7 @@ profile:renderProfile,
 
 club:renderClub,
 
-admin:renderAdmin
+admin:renderAdmin, records:()=>renderEvents("mine"), chats:renderChats, guides:renderGuides, schedule:renderSchedule, news:renderNews, more:renderMore
 
 };
 
@@ -642,24 +634,11 @@ const d=await api('home');
 
 me=d.user;
 
-let html='<h2>Привет, '+esc(
-
-me.game_nickname || me.first_name || 'игрок'
-
-)+'! 💗</h2>';
-
-html+=card(
-
-'<span class="tag">СВОЯ ЛИГА</span>'+
-
-'<h3>Добро пожаловать!</h3>'+
-
-'<p>Сборы, пати, новости и общение нашего сообщества Sunday City.</p>'+
-
-'<button onclick="show(\'events\')">🎉 Ближайшие пати</button>'
-
-);
-
+const parties=await api('parties').catch(()=>null);
+const next=parties?.parties.find(p=>p.status==='open' && new Date(p.start_at).getTime()>Date.now());
+let html='<h2 class="welcome">Привет, '+esc(me.first_name || me.game_nickname || 'игрок')+'! ♡</h2><p>Добро пожаловать в наше сообщество по игре Sunday City!</p>';
+html+='<div class="quick">'+[['events','Пати'],['club','Клуб'],['guides','Гайды'],['chats','Чаты'],['schedule','Расписание'],['polls','Активности'],['news','События'],['more','Ещё']].map(([k,t])=>'<button onclick="show(\''+k+'\')">'+uiIcons[k]+esc(t)+'</button>').join('')+'</div>';
+html+='<button class="nextparty" onclick="show(\'events\')">'+uiIcons.flame+'<span><b>Ближайшая пати</b><small>'+esc(next?dateText(next.start_at)+' · '+next.reward+' рубинов':'Пока нет открытых пати')+'</small></span><span style="margin-left:auto">›</span></button>';
 if(me.verification_status!=='approved'){
 
 html+=card(
@@ -848,7 +827,7 @@ game_tag:val('friendTag')
 
 // ПАТИ
 
-async function renderEvents(){
+async function renderEvents(mode="upcoming"){
 
 const [d,profile]=await Promise.all([
 
@@ -862,7 +841,7 @@ me=profile.user;
 
 friends=profile.friends;
 
-let html='<h2>🎉 Пати и мероприятия</h2>';
+let html='<h2>Пати</h2><div class="subtabs">'+[['upcoming','Ближайшие'],['mine','Мои записи'],['archive','Архив']].map(([k,t])=>'<button class="'+(mode===k?'selected':'')+'" onclick="eventTab(\''+k+'\')">'+t+'</button>').join('')+'</div>';
 
 if(!d.parties.length){
 
@@ -870,7 +849,13 @@ return html+empty('Пока нет запланированных меропри
 
 }
 
+let visible=0;
 for(const p of d.parties){
+const future=new Date(p.start_at).getTime()>Date.now() && p.status!=='completed' && p.status!=='cancelled';
+if(mode==='mine' && !d.bookings.some(b=>b.mine && Number(b.party_id)===Number(p.id)))continue;
+if(mode==='upcoming' && !future)continue;
+if(mode==='archive' && future)continue;
+visible++;
 
 const bookings=d.bookings.filter(b=>
 
@@ -1090,7 +1075,7 @@ html+=card(content);
 
 }
 
-return html;
+return html+(visible?"":empty("В этом разделе пока нет пати."));
 
 }
 
@@ -1839,6 +1824,15 @@ target_points:Number(val('ratingTarget'))
 },'Рейтинг сохранён');
 
 }
+
+
+const uiIcons={"home": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 10 12 3l9 7v11h-6v-7H9v7H3z\"/></svg>", "events": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M7 3v4m10-4v4M3 10h18m-13 6 3-3 3 2 3-3\"/></svg>", "club": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m3 6 4 5 5-7 5 7 4-5-3 13H6zM6 22h12\"/></svg>", "guides": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 5C8 2 4 3 2 4v15c4-2 7-1 10 1 3-2 6-3 10-1V4c-4-2-7-1-10 1v15\"/></svg>", "chats": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 11a9 9 0 0 1-9 9H3l2-5a9 9 0 1 1 16-4z\"/></svg>", "schedule": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"3\"/><path d=\"M7 3v4m10-4v4M3 10h18m-13 5h8\"/></svg>", "polls": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m12 2 3 7 8 1-6 5 2 8-7-4-7 4 2-8-6-5 8-1z\"/></svg>", "news": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"8\" width=\"18\" height=\"13\" rx=\"2\"/><path d=\"M12 8v13M2 8h20M12 8C1 8 5-2 12 8c7-10 11 0 0 0\"/></svg>", "more": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"5\" cy=\"12\" r=\"1.5\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\"/><circle cx=\"19\" cy=\"12\" r=\"1.5\"/></svg>", "records": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M2 22v-3a7 7 0 0 1 14 0v3M17 3a4 4 0 0 1 0 8m2 3c3 1 3 4 3 8\"/></svg>", "flame": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 2c2 6 8 8 8 14a8 8 0 0 1-16 0c0-4 3-7 5-9 0 4 2 5 3 5 2-3 1-7 0-10z\"/></svg>"};
+async function eventTab(mode){const target=page;const v=++viewVersion;try{const html=await renderEvents(mode);if(v===viewVersion)$(target).innerHTML=html;}catch(e){if(v===viewVersion)notify(e.message);}}
+async function renderNews(){const d=await api('home');return '<h2>События</h2>'+ (d.news.length?d.news.map(n=>card('<h3>'+esc(n.title)+'</h3><p>'+esc(n.content)+'</p>')).join(''):empty('Пока нет новостей.'));}
+async function renderSchedule(){const d=await api('parties');return '<h2>Расписание</h2>'+ (d.parties.filter(p=>new Date(p.start_at)>new Date()&&p.status!=='cancelled').map(p=>card('<h3>'+esc(p.title)+'</h3><p>'+esc(dateText(p.start_at))+'</p><button onclick="show(\'events\')">К пати</button>')).join('')||empty('Нет ближайших мероприятий.'));}
+async function renderGuides(){return '<h2>Гайды</h2>'+empty('Здесь будут полезные материалы по игре Sunday City.');}
+async function renderMore(){return '<h2>Ещё</h2>'+[['profile','Профиль и друзья'],['members','Игроки'],['home','Уведомления'],['polls','Голосования'],...(me?.role==='admin'?[['admin','Админ-панель']]:[])].map(([k,t])=>card('<button onclick="show(\''+k+'\')">'+t+'</button>')).join('');}
+async function renderChats(){if(!me?.club_member && me?.role!=='admin')return '<h2>Чаты</h2>'+empty('Список чатов пока доступен только участникам клуба.');const d=await api('club');return '<h2>Чаты</h2>'+ (d.chats.map(c=>{let link='';try{const u=new URL(c.link);if(u.protocol==='https:')link=u.href;}catch{}return card('<h3>'+esc(c.title)+'</h3><p>'+esc(c.description)+'</p>'+(link?'<a href="'+esc(link)+'">Открыть чат</a>':''));}).join('')||empty('Чаты пока не добавлены.'));}
 
 // ЗАПУСК
 
