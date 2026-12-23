@@ -82,7 +82,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "3.1.1"
+          version: "4.0"
         });
       }
 
@@ -134,12 +134,18 @@ export default {
         SELECT * FROM users WHERE telegram_id = ?
       `, String(tg.id));
 
-      const admin = me.role === "admin";
+      const ownerSetting = await first("SELECT value FROM settings WHERE key='owner_user_id'");
+      const owner = String(me.id) === String(ownerSetting?.value);
+      const clubAccess = Number(me.club_member) === 1 || owner;
+      const admin = owner || me.role === "admin";
+      const moderator = me.role === "moderator";
+      me.is_owner = owner;
+      me.is_staff = admin || moderator;
       const ok = data => json({ success: true, ...data });
       const fail = (error, status = 400) =>
         json({ success: false, error }, status);
 
-      if (path.startsWith("/api/admin/") && !admin) {
+      if (path.startsWith("/api/admin/") && !admin && !(moderator && ["/api/admin/users","/api/admin/verify","/api/admin/rules","/api/admin/party/create","/api/admin/party/status","/api/admin/party/edit","/api/admin/booking/cancel"].includes(path))) {
         return fail("Нет доступа", 403);
       }
 
@@ -147,9 +153,37 @@ export default {
         return ok({ user: me });
       }
 
+
+      const log = (action, details) => run("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,action,JSON.stringify(details));
+      if (path === "/api/admin/team") {
+        if (!owner) return fail("Только владелец",403);
+        return ok({users:await all("SELECT id,game_nickname,first_name,role FROM users ORDER BY id")});
+      }
+      if (path === "/api/admin/team/save") {
+        if (!owner) return fail("Только владелец",403);
+        const id=Number(body.id), role=body.role;
+        if(id===me.id || !["user","admin","moderator"].includes(role)) return fail("Недопустимая роль");
+        await db.batch([stmt("UPDATE users SET role=? WHERE id=?",role,id),stmt("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,"team/save",JSON.stringify({id,role}))]);
+        return ok({});
+      }
+      if(path === "/api/admin/logs") {
+        if(!owner)return fail("Только владелец",403);
+        return ok({logs:await all("SELECT l.*,u.game_nickname FROM admin_logs l JOIN users u ON u.id=l.admin_id ORDER BY l.id DESC LIMIT 100")});
+      }
+      if(path === "/api/chats") return ok({chats:await all("SELECT * FROM chats WHERE is_visible=1 AND (club_only=0 OR ?=1) ORDER BY sort_order,id",clubAccess?1:0)});
+      if(path === "/api/admin/chats") return ok({chats:await all("SELECT * FROM chats ORDER BY sort_order,id")});
+      if(path === "/api/admin/chats/save") {
+        const title=clean(body.title,150), link=clean(body.link,500);
+        if(!title || !/^https:\/\/t\.me\/[A-Za-z0-9_+/-]+$/.test(link))return fail("Укажите название и ссылку https://t.me/...");
+        const args=[title,clean(body.description,1000),clean(body.icon,40),link,body.club_only?1:0,body.is_visible?1:0,Math.trunc(Number(body.sort_order)||0)];
+        if(body.id)await run("UPDATE chats SET title=?,description=?,icon=?,link=?,club_only=?,is_visible=?,sort_order=? WHERE id=?",...args,Number(body.id));
+        else await run("INSERT INTO chats(title,description,icon,link,club_only,is_visible,sort_order) VALUES(?,?,?,?,?,?,?)",...args);
+        await log("chats/save",{title});return ok({});
+      }
+      if(path === "/api/admin/chats/delete") {await run("DELETE FROM chats WHERE id=?",Number(body.id));await log("chats/delete",{id:body.id});return ok({});}
       // КОСТРЫ: личные ответы и закрытая статистика
-      const clubAccess = Number(me.club_member) === 1 || admin;
-      if (path.startsWith("/api/campfires/") && !clubAccess) {
+
+      if (path.startsWith("/api/campfires/") && !clubAccess && !(admin && path === "/api/campfires/list")) {
         return fail("Раздел для участников клуба", 403);
       }
       if (path === "/api/campfires/list") {
@@ -171,18 +205,21 @@ export default {
         const title=clean(body.title,150)||"Сбор у костра";
         const date=new Date(body.start_at);
         if (!Number.isFinite(date.getTime()) || date.getTime()<=Date.now()) return fail("Укажите будущую дату");
-        const args=[title,date.toISOString(),clean(body.location),clean(body.description,4000)];
+        const args=[title,date.toISOString(),clean(body.organizer,150)||me.game_nickname||me.first_name||"Организатор",clean(body.description,4000)];
         if (body.id) {
-          const result=await run("UPDATE campfires SET title=?,start_at=?,location=?,description=? WHERE id=? AND status='active' AND julianday(start_at)>julianday('now')",...args,Number(body.id));
+          const result=await run("UPDATE campfires SET title=?,start_at=?,organizer=?,description=? WHERE id=? AND status='active' AND julianday(start_at)>julianday('now')",...args,Number(body.id));
           if (!result.meta.changes) return fail("Сбор недоступен для изменения");
-        } else await run("INSERT INTO campfires(title,start_at,location,description) VALUES(?,?,?,?)",...args);
+        } else await run("INSERT INTO campfires(title,start_at,organizer,description) VALUES(?,?,?,?)",...args);
+        await log('campfires/save', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
       if (path === "/api/admin/campfires/cancel") {
         await run("UPDATE campfires SET status='cancelled' WHERE id=? AND status='active' AND julianday(start_at)>julianday('now')",Number(body.id));
+        await log('campfires/cancel', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
       if (path === "/api/admin/campfires/stats") {
+        if (!owner) return fail("Только владелец",403);
         const id=Number(body.campfire_id);
         const campfire=await first("SELECT * FROM campfires WHERE id=?",id);
         if (!campfire) return fail("Сбор не найден",404);
@@ -219,6 +256,7 @@ export default {
             value = excluded.value
         `, rules);
 
+        await log('rules/save', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
 
@@ -487,12 +525,12 @@ export default {
         return ok({ booking });
       }
 
-      if (path === "/api/parties/cancel") {
+      if (path === "/api/parties/cancel" || path === "/api/admin/booking/cancel") {
         const booking = await first(`
           SELECT * FROM bookings
-          WHERE id = ? AND user_id = ?
+          WHERE id = ? AND (user_id = ? OR ? = 1)
           AND status != 'cancelled'
-        `, Number(body.booking_id), me.id);
+        `, Number(body.booking_id), me.id, path.startsWith("/api/admin/")?1:0);
 
         if (!booking) return fail("Запись не найдена");
 
@@ -500,7 +538,7 @@ export default {
           stmt(`
             UPDATE bookings SET status = 'cancelled'
             WHERE id = ? AND user_id = ?
-          `, booking.id, me.id),
+          `, booking.id, booking.user_id),
 
           stmt(`
             UPDATE bookings SET status = 'booked'
@@ -523,6 +561,7 @@ export default {
           `, booking.party_id,
              booking.party_id, booking.party_id)
         ]);
+        if(path.startsWith("/api/admin/"))await log("booking/cancel",{id:booking.id});
 
         return ok({});
       }
@@ -615,7 +654,7 @@ export default {
       // МОЙ КЛУБ
 
       if (path === "/api/club") {
-        if (!me.club_member && !admin) {
+        if (!me.club_member && !owner) {
           return fail("Раздел для участников клуба", 403);
         }
 
@@ -641,7 +680,7 @@ export default {
             r.target_points !== null &&
             r.points < r.target_points
           ),
-          chats: await all("SELECT * FROM chats")
+          chats: await all("SELECT * FROM chats WHERE is_visible=1 ORDER BY sort_order,id")
         });
       }
 
@@ -677,6 +716,7 @@ export default {
         );
 
         if (!player) return fail("Игрок не найден");
+        if(table==="users" && String(player.id)===String(ownerSetting?.value) && !owner)return fail("Нет доступа",403);
 
         if (status === "approved" &&
             (!player.game_tag || !player.game_nickname)) {
@@ -701,22 +741,25 @@ export default {
                : "Статус проверки: " + status)
         ]);
 
+        await log('verify', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
 
       if (path === "/api/admin/club-member") {
+        if(String(body.user_id)===String(ownerSetting?.value) && !owner)return fail("Нет доступа",403);
         await run(`
           UPDATE users SET club_member = ?
           WHERE id = ?
         `, body.club_member === true ? 1 : 0,
            Number(body.user_id));
 
+        await log('club-member', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
 
       // СОЗДАНИЕ ПАТИ
 
-      if (path === "/api/admin/party/create") {
+      if (path === "/api/admin/party/create" || path === "/api/admin/party/edit") {
         const title = clean(body.title, 150);
         const date = new Date(body.start_at);
         const capacity = Number(body.capacity || 23);
@@ -743,16 +786,27 @@ export default {
           return fail("Проверьте данные пати");
         }
 
+        if(path.endsWith('/edit')) {
+          const id=Number(body.party_id);
+          const old=await first("SELECT * FROM parties WHERE id=?",id);
+          if(!old)return fail("Пати не найдено");
+          if(old.status!=="open" || new Date(old.start_at).getTime()<=Date.now())return fail("Редактировать можно только предстоящие открытые пати");
+          const count=await first("SELECT COUNT(*) n FROM bookings WHERE party_id=? AND status IN ('booked','confirmed')",id);
+          if(capacity<count.n)return fail("Мест меньше, чем записей");
+          await run("UPDATE parties SET title=?,start_at=?,organizer=?,reward=?,capacity=?,description=? WHERE id=?",title,date.toISOString(),clean(body.organizer,150)||me.game_nickname,reward,capacity,clean(body.description,4000),id);
+          await log('party/edit',{id});return ok({});
+        }
         await run(`
           INSERT INTO parties (
-            title, start_at, location, reward,
+            title, start_at, organizer, reward,
             capacity, description, rules, status
           ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')
         `, title, date.toISOString(),
-           clean(body.location), reward, capacity,
+           clean(body.organizer,150)||me.game_nickname||me.first_name||"Организатор", reward, capacity,
            clean(body.description, 4000),
            partyRules);
 
+        await log('party/create', {title,start_at:date.toISOString()});
         return ok({});
       }
 
@@ -767,6 +821,7 @@ export default {
           WHERE id = ?
         `, body.status, Number(body.party_id));
 
+        await log('party/status', {id:body.party_id,status:body.status});
         return ok({});
       }
 
@@ -785,6 +840,7 @@ export default {
           VALUES (?, ?)
         `, title, content);
 
+        await log('news/create', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
 
@@ -793,6 +849,7 @@ export default {
           DELETE FROM news WHERE id = ?
         `, Number(body.id));
 
+        await log('news/delete', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
 
@@ -824,6 +881,7 @@ export default {
           `, JSON.stringify(options))
         ]);
 
+        await log('poll/create', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
 
@@ -833,6 +891,7 @@ export default {
           WHERE id = ?
         `, Number(body.poll_id));
 
+        await log('poll/close', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
 
@@ -866,6 +925,7 @@ export default {
             updated_at = CURRENT_TIMESTAMP
         `, member.id, period, points, target);
 
+        await log('rating/save', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
 
