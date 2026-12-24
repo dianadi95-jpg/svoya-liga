@@ -82,7 +82,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "4.0"
+          version: "5.0"
         });
       }
 
@@ -136,7 +136,15 @@ export default {
 
       const ownerSetting = await first("SELECT value FROM settings WHERE key='owner_user_id'");
       const owner = String(me.id) === String(ownerSetting?.value);
-      const clubAccess = Number(me.club_member) === 1 || owner;
+      if(!owner && await first("SELECT 1 FROM hidden_players WHERE kind='user' AND player_id=?",me.id))return json({error:'Доступ аккаунта закрыт'},403);
+      if (me.verification_status === 'approved' && me.game_tag) {
+        await run('UPDATE club_roster SET user_id=NULL WHERE user_id=? AND active=0 AND game_tag!=? COLLATE NOCASE',me.id,me.game_tag);
+        const candidate=await first('SELECT game_nickname FROM club_roster WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL',me.game_tag);
+        if(candidate && clean(candidate.game_nickname,80).toLocaleLowerCase('ru')===clean(me.game_nickname,80).toLocaleLowerCase('ru'))await run(`UPDATE club_roster SET user_id=? WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL AND NOT EXISTS (SELECT 1 FROM club_roster WHERE user_id=?)`,me.id,me.game_tag,me.id);
+      }
+      const clubAccess = owner || (me.verification_status === 'approved' && !!await first(`SELECT id FROM club_roster WHERE active=1 AND user_id=? AND game_tag=? COLLATE NOCASE`,me.id,me.game_tag));
+      me.club_member = clubAccess ? 1 : 0;
+      if(!owner) await run('UPDATE users SET club_member=? WHERE id=? AND club_member!=?',me.club_member,me.id,me.club_member);
       const admin = owner || me.role === "admin";
       const moderator = me.role === "moderator";
       me.is_owner = owner;
@@ -145,16 +153,85 @@ export default {
       const fail = (error, status = 400) =>
         json({ success: false, error }, status);
 
-      if (path.startsWith("/api/admin/") && !admin && !(moderator && ["/api/admin/users","/api/admin/verify","/api/admin/rules","/api/admin/party/create","/api/admin/party/status","/api/admin/party/edit","/api/admin/booking/cancel"].includes(path))) {
+      if (path.startsWith("/api/admin/") && !admin && !(moderator && ["/api/admin/users","/api/admin/verify","/api/admin/rules","/api/admin/party/create","/api/admin/party/status","/api/admin/party/edit","/api/admin/booking/cancel","/api/admin/attendance"].includes(path))) {
         return fail("Нет доступа", 403);
       }
 
+
+      const log = (action, details) => run("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,action,JSON.stringify(details));
+      const historyFor = tag => all(`SELECT b.id,b.status AS booking_status,p.title,p.start_at,a.status AS attendance FROM bookings b JOIN parties p ON p.id=b.party_id LEFT JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE ORDER BY p.start_at DESC`,tag);
+      const partyAwardsFor = tag => all(`SELECT a.*, CASE WHEN pa.award_id IS NOT NULL OR (a.party_threshold IS NOT NULL AND a.party_threshold <= (SELECT COUNT(DISTINCT b.party_id) FROM bookings b JOIN party_attendance t ON t.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE AND t.status='present')) THEN 1 ELSE 0 END AS earned FROM awards a LEFT JOIN player_awards pa ON pa.award_id=a.id AND pa.game_tag=? COLLATE NOCASE WHERE a.active=1 AND NOT EXISTS (SELECT 1 FROM award_revocations r WHERE r.game_tag=? COLLATE NOCASE AND r.award_id=a.id) ORDER BY a.id`,tag,tag,tag);
+      const awardsFor = async tag => {
+        const rows=await partyAwardsFor(tag);
+        const u=tag?await first('SELECT id FROM users WHERE game_tag=? COLLATE NOCASE',tag):null;
+        const partyCount=tag?Number((await first(`SELECT COUNT(DISTINCT b.party_id) AS n FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE AND a.status='present'`,tag)).n):0;
+        const campCount=u?Number((await first('SELECT COUNT(*) AS n FROM campfire_attendance WHERE user_id=?',u.id)).n):0;
+        const monthWin=u?!!await first(`SELECT 1 FROM club_rating r WHERE r.user_id=? AND r.period<strftime('%Y-%m','now','+3 hours') AND r.points>0 AND NOT EXISTS (SELECT 1 FROM club_rating x WHERE x.period=r.period AND x.points>r.points)`,u.id):false;
+        const tenure=u?!!await first(`SELECT 1 FROM club_roster WHERE user_id=? AND game_tag=? COLLATE NOCASE AND active=1 AND datetime(created_at,'+6 months')<=datetime('now')`,u.id,tag):false;
+        const result=rows.map(a=>({...a,earned:Number(!!(a.earned||(a.code==='camp10'&&campCount>=10)||(a.code==='month1'&&monthWin)||(a.code==='club6'&&tenure))),progress:a.party_threshold?partyCount:a.code==='camp10'?campCount:null,target:a.party_threshold||(a.code==='camp10'?10:null)}));
+        if(tag){const earned=result.filter(a=>a.earned);if(earned.length)await db.batch(earned.map(a=>stmt('INSERT OR IGNORE INTO player_awards(game_tag,award_id) VALUES(?,?)',tag,a.id)));}
+        return result;
+      };
+      if(path==='/api/my-achievements') { const tag=me.verification_status==='approved'?me.game_tag:null; return ok({awards:await awardsFor(tag),history:tag?(await historyFor(tag)).filter(x=>x.attendance==='present'):[]}); }
+      if(path==='/api/admin/player-base') {const players=await all(`WITH tags AS (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) SELECT t.game_tag,COALESCE(u.game_nickname,(SELECT f.game_nickname FROM friends f WHERE f.game_tag=t.game_tag COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=f.id) ORDER BY f.id DESC LIMIT 1),(SELECT b.game_nickname FROM bookings b WHERE b.game_tag=t.game_tag COLLATE NOCASE ORDER BY b.id DESC LIMIT 1),(SELECT c.game_nickname FROM club_roster c WHERE c.game_tag=t.game_tag COLLATE NOCASE)) AS nickname,u.id AS user_id,u.created_at,u.verification_status,(SELECT COUNT(DISTINCT b.party_id) FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=t.game_tag COLLATE NOCASE AND a.status='present') AS visits,CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS club_member FROM tags t LEFT JOIN users u ON u.game_tag=t.game_tag COLLATE NOCASE WHERE trim(t.game_tag)<>'' AND (u.id IS NULL OR NOT EXISTS (SELECT 1 FROM hidden_players hp WHERE hp.kind='user' AND hp.player_id=u.id)) AND (u.id IS NOT NULL OR EXISTS (SELECT 1 FROM bookings b WHERE b.game_tag=t.game_tag COLLATE NOCASE) OR EXISTS (SELECT 1 FROM club_roster c WHERE c.game_tag=t.game_tag COLLATE NOCASE AND c.active=1) OR EXISTS (SELECT 1 FROM friends f WHERE f.game_tag=t.game_tag COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM hidden_players hp WHERE hp.kind='friend' AND hp.player_id=f.id))) GROUP BY t.game_tag COLLATE NOCASE ORDER BY nickname`);const untagged=await all(`SELECT id AS user_id,COALESCE(game_nickname,first_name,telegram_username,'Игрок') AS nickname,NULL AS game_tag,created_at,verification_status,0 AS visits,0 AS club_member FROM users WHERE (game_tag IS NULL OR trim(game_tag)='') AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=users.id)`);return ok({players:[...players,...untagged]});}
+      if(path==='/api/admin/player-detail'){const tag=clean(body.tag,200);return ok({history:await historyFor(tag),awards:await awardsFor(tag),catalog:await all('SELECT * FROM awards WHERE active=1 ORDER BY id')});}
+      if(path==='/api/admin/attendance'){if(!['present','absent'].includes(body.status))return fail('Неверный статус');const b=await first(`SELECT b.id FROM bookings b JOIN parties p ON p.id=b.party_id WHERE b.id=? AND b.status IN ('booked','confirmed') AND julianday(p.start_at)<=julianday('now') AND p.status!='cancelled'`,Number(body.id));if(!b)return fail('Нельзя отметить эту запись');await run(`INSERT INTO party_attendance(booking_id,status,marked_by) VALUES(?,?,?) ON CONFLICT(booking_id) DO UPDATE SET status=excluded.status,marked_by=excluded.marked_by,marked_at=CURRENT_TIMESTAMP`,b.id,body.status,me.id);await log("attendance",{id:b.id,status:body.status});return ok({});}
+      if(path==='/api/admin/award-grant'){if(!owner)return fail('Нет доступа',403);const tag=clean(body.tag,200),id=Number(body.award_id);if(!tag||!await first(`SELECT 1 FROM (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) WHERE game_tag=? COLLATE NOCASE`,tag)||!await first('SELECT id FROM awards WHERE id=? AND active=1',id))return fail('Неверная награда');if(body.revoke===true){await db.batch([stmt('DELETE FROM player_awards WHERE game_tag=? AND award_id=?',tag,id),stmt('INSERT OR IGNORE INTO award_revocations(game_tag,award_id) VALUES(?,?)',tag,id)]);}else{await db.batch([stmt('DELETE FROM award_revocations WHERE game_tag=? AND award_id=?',tag,id),stmt('INSERT OR IGNORE INTO player_awards(game_tag,award_id,granted_by) VALUES(?,?,?)',tag,id,me.id)]);}await log("award-grant",{tag,id,revoke:body.revoke===true});return ok({});}
+      if(path==='/api/admin/awards'){if(!owner)return fail('Нет доступа',403);return ok({awards:await all('SELECT * FROM awards ORDER BY id')});}
+      if(path==='/api/admin/award-create'){if(!owner)return fail('Нет доступа',403);const title=clean(body.title,100),description=clean(body.description,500);if(!title||!description)return fail('Заполните название и описание');if(body.id)await run('UPDATE awards SET title=?,description=?,icon=? WHERE id=?',title,description,clean(body.icon,40)||'trophy',Number(body.id));else await run('INSERT INTO awards(title,description,icon) VALUES(?,?,?)',title,description,clean(body.icon,40)||'trophy');return ok({});}
+
+      if(path==='/api/admin/roster') return ok({roster:await all('SELECT c.*,u.verification_status FROM club_roster c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.active DESC,c.game_nickname')});
+      if(path==='/api/admin/roster/save') {
+        const entries=Array.isArray(body.entries)?body.entries:[body];
+        if(!entries.length||entries.length>50)return fail('От 1 до 50 игроков за раз');
+        const cleanEntries=entries.map(e=>({nick:clean(e.nick,80),tag:clean(e.tag,80).toUpperCase()}));
+        if(cleanEntries.some(e=>!e.nick||!e.tag))return fail('Укажите ник и тег');
+        if(body.id){const old=await first('SELECT * FROM club_roster WHERE id=?',Number(body.id));if(!old)return fail('Игрок не найден');if(old.user_id && old.game_tag.toUpperCase()!==cleanEntries[0].tag)return fail('Для смены тега сначала исключите запись и добавьте новую');if(old.game_tag.toUpperCase()!==cleanEntries[0].tag){if(await first('SELECT 1 FROM club_roster WHERE game_tag=? COLLATE NOCASE',cleanEntries[0].tag))return fail('Тег уже есть');await run('UPDATE club_roster SET game_tag=?,game_nickname=? WHERE id=?',cleanEntries[0].tag,cleanEntries[0].nick,old.id);return ok({});}}
+        for(const e of cleanEntries) await run(`INSERT INTO club_roster(game_nickname,game_tag) VALUES(?,?) ON CONFLICT(game_tag) DO UPDATE SET game_nickname=excluded.game_nickname,created_at=CASE WHEN active=0 THEN CURRENT_TIMESTAMP ELSE created_at END,active=1`,e.nick,e.tag);
+        await log('club-member',{count:entries.length});return ok({});
+      }
+      if(path==='/api/admin/roster/remove') {const c=await first('SELECT * FROM club_roster WHERE id=?',Number(body.id));if(!c||String(c.user_id)===String(ownerSetting?.value))return fail('Нельзя исключить владельца');if(c.user_id)await awardsFor(c.game_tag);await db.batch([stmt('UPDATE club_roster SET active=0 WHERE id=?',c.id),stmt('UPDATE users SET club_member=0 WHERE id=?',c.user_id)]);await log('club-member',{id:c.user_id});return ok({});}
+      if(path==='/api/admin/player-delete'||path==='/api/friends/remove'){
+        const kind=path==='/api/friends/remove'?'friend':body.type;
+        if(!['friend','user'].includes(kind))return fail('Неверный тип');
+        const id=Number(body.id),table=kind==='friend'?'friends':'users';const x=await first(`SELECT * FROM ${table} WHERE id=?`,id);
+        if(!x||(path==='/api/friends/remove'&&x.user_id!==me.id))return fail('Игрок не найден',404);
+        if(kind==='user'&&(!owner||String(id)===String(ownerSetting?.value)))return fail('Нет доступа',403);
+        const future=await first(`SELECT 1 FROM bookings b JOIN parties p ON p.id=b.party_id WHERE ${kind==='friend'?'b.friend_id':'b.user_id'}=? AND b.status!='cancelled' AND p.status NOT IN ('completed','cancelled') AND julianday(p.start_at)>julianday('now')`,id);if(future)return fail('Сначала отмените будущие записи игрока');
+        await run('INSERT OR IGNORE INTO hidden_players(kind,player_id) VALUES(?,?)',kind,id);if(path.startsWith('/api/admin/'))await log('player-delete',{id,kind});
+        if(kind==='user'){await db.batch([stmt("UPDATE users SET club_member=0,role='user' WHERE id=?",id),stmt('UPDATE club_roster SET active=0 WHERE user_id=?',id)]);}
+        return ok({});
+      }
+      if(path==='/api/admin/poll/delete'){const id=Number(body.id);await db.batch([stmt('DELETE FROM poll_votes WHERE poll_id=?',id),stmt('DELETE FROM poll_options WHERE poll_id=?',id),stmt('DELETE FROM poll_settings WHERE poll_id=?',id),stmt('DELETE FROM polls WHERE id=?',id)]);await log('poll/delete',{id});return ok({});}
+      if(path==='/api/admin/poll/voters'){const id=Number(body.id);if(!await first('SELECT 1 FROM poll_settings WHERE poll_id=? AND anonymous=0',id))return fail('Анонимное голосование',403);return ok({voters:await all(`SELECT o.title,COALESCE(u.game_nickname,u.first_name) AS nickname FROM poll_votes v JOIN poll_options o ON o.id=v.option_id JOIN users u ON u.id=v.user_id WHERE v.poll_id=?`,id)});}
+      if(path==='/api/admin/campfires/attendance'){if(!owner)return fail('Только владелец',403);const id=Number(body.campfire_id),uid=Number(body.user_id);if(!await first(`SELECT 1 FROM campfires WHERE id=? AND status!='cancelled' AND julianday(start_at)<=julianday('now')`,id)||!await first('SELECT 1 FROM users WHERE id=?',uid))return fail('Сбор ещё не прошёл');if(body.present)await run('INSERT OR IGNORE INTO campfire_attendance(campfire_id,user_id) VALUES(?,?)',id,uid);else await run('DELETE FROM campfire_attendance WHERE campfire_id=? AND user_id=?',id,uid);return ok({});}
+      if(path==='/api/guides'||path==='/api/admin/guides'){
+        const edit=path.startsWith('/api/admin/');const guides=await all(`SELECT g.*,c.title AS category,(SELECT COUNT(*) FROM guide_likes WHERE guide_id=g.id) AS likes,(SELECT COUNT(*) FROM guide_views WHERE guide_id=g.id) AS views FROM guides g LEFT JOIN guide_categories c ON c.id=g.category_id WHERE ?=1 OR (g.status='published' AND (g.club_only=0 OR ?=1)) ORDER BY g.is_pinned DESC,g.updated_at DESC`,edit?1:0,clubAccess?1:0);
+        return ok({guides,categories:await all('SELECT * FROM guide_categories ORDER BY sort_order,id')});
+      }
+      if(path==='/api/guides/cover'){const id=Number(body.id);const cover=await first(`SELECT i.image_data,i.mime_type FROM guide_images i JOIN guides g ON g.id=i.guide_id WHERE g.id=? AND g.status='published' AND (g.club_only=0 OR ?=1) ORDER BY i.is_cover DESC,i.sort_order,i.id LIMIT 1`,id,clubAccess?1:0);return ok({cover});}
+      if(path==='/api/guides/detail'||path==='/api/guides/like'){
+        const id=Number(body.id);const g=await first(`SELECT * FROM guides WHERE id=? AND ( ?=1 OR (status='published' AND (club_only=0 OR ?=1)))`,id,admin?1:0,clubAccess?1:0);if(!g)return fail('Гайд недоступен',404);
+        if(path.endsWith('/like')){if(body.liked)await run('INSERT OR IGNORE INTO guide_likes(guide_id,user_id) VALUES(?,?)',id,me.id);else await run('DELETE FROM guide_likes WHERE guide_id=? AND user_id=?',id,me.id);return ok({});}
+        if(g.status==='published')await run('INSERT OR IGNORE INTO guide_views(guide_id,user_id) VALUES(?,?)',id,me.id);
+        return ok({guide:g,images:await all('SELECT id,mime_type,image_data,is_cover FROM guide_images WHERE guide_id=? ORDER BY is_cover DESC,sort_order,id',id),liked:!!await first('SELECT 1 FROM guide_likes WHERE guide_id=? AND user_id=?',id,me.id)});
+      }
+      if(path==='/api/admin/guides/save'){
+        const title=clean(body.title,150),content=clean(body.content,20000),cat=Number(body.category_id)||null;
+        if(!title||!content)return fail('Заполните название и текст');if(cat&&!await first('SELECT 1 FROM guide_categories WHERE id=?',cat))return fail('Категория не найдена');
+        const args=[cat,title,clean(body.description,500),content,body.published?'published':'draft',body.club_only?1:0,body.pinned?1:0];let id=Number(body.id)||0;
+        if(id)await run('UPDATE guides SET category_id=?,title=?,description=?,content=?,status=?,club_only=?,is_pinned=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',...args,id);else{const r=await run('INSERT INTO guides(category_id,title,description,content,status,club_only,is_pinned,author_id) VALUES(?,?,?,?,?,?,?,?)',...args,me.id);id=r.meta.last_row_id;}return ok({id});
+      }
+      if(path==='/api/admin/guides/image'){const id=Number(body.id);const data=body.data;if(typeof data!=='string'||data.length>500000||!/^[A-Za-z0-9+/]+={0,2}$/.test(data)||!await first('SELECT 1 FROM guides WHERE id=?',id))return fail('Неверное изображение');if(Number((await first('SELECT COUNT(*) AS n FROM guide_images WHERE guide_id=?',id)).n)>=8)return fail('Максимум 8 фото');if(body.cover)await run('UPDATE guide_images SET is_cover=0 WHERE guide_id=?',id);await run("INSERT INTO guide_images(guide_id,mime_type,image_data,is_cover) VALUES(?,'image/jpeg',?,?)",id,data,body.cover?1:0);return ok({});}
+      if(path==='/api/admin/guides/image-delete'){await run('DELETE FROM guide_images WHERE id=?',Number(body.id));return ok({});}
+      if(path==='/api/admin/guides/delete'){const id=Number(body.id);await db.batch([stmt('DELETE FROM guide_images WHERE guide_id=?',id),stmt('DELETE FROM guide_likes WHERE guide_id=?',id),stmt('DELETE FROM guide_views WHERE guide_id=?',id),stmt('DELETE FROM guides WHERE id=?',id)]);return ok({});}
+      if(path==='/api/admin/guide-categories/save'){const title=clean(body.title,100);if(!title)return fail('Введите название');if(body.id)await run('UPDATE guide_categories SET title=? WHERE id=?',title,Number(body.id));else await run('INSERT INTO guide_categories(title) VALUES(?)',title);return ok({});}
+      if(path==='/api/admin/guide-categories/delete'){const id=Number(body.id);await db.batch([stmt('UPDATE guides SET category_id=NULL WHERE category_id=?',id),stmt('DELETE FROM guide_categories WHERE id=?',id)]);return ok({});}
       if (path === "/api/auth") {
         return ok({ user: me });
       }
 
 
-      const log = (action, details) => run("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,action,JSON.stringify(details));
       if (path === "/api/admin/team") {
         if (!owner) return fail("Только владелец",403);
         return ok({users:await all("SELECT id,game_nickname,first_name,role FROM users ORDER BY id")});
@@ -190,7 +267,7 @@ export default {
         return ok({ campfires: await all(`
           SELECT c.*, r.response AS my_response FROM campfires c
           LEFT JOIN campfire_responses r ON r.campfire_id=c.id AND r.user_id=?
-          ORDER BY c.start_at DESC`, me.id) });
+          WHERE (?=1 OR (c.status='active' AND julianday(c.start_at)>julianday('now'))) ORDER BY c.start_at DESC`, me.id,admin && body.admin===true?1:0) });
       }
       if (path === "/api/campfires/respond") {
         const id = Number(body.campfire_id);
@@ -223,9 +300,9 @@ export default {
         const id=Number(body.campfire_id);
         const campfire=await first("SELECT * FROM campfires WHERE id=?",id);
         if (!campfire) return fail("Сбор не найден",404);
-        const members=await all(`SELECT u.id,u.game_nickname,u.first_name,r.response
+        const members=await all(`SELECT u.id,u.game_nickname,u.first_name,r.response, EXISTS(SELECT 1 FROM campfire_attendance a WHERE a.campfire_id=? AND a.user_id=u.id) AS attended
           FROM users u LEFT JOIN campfire_responses r ON r.user_id=u.id AND r.campfire_id=?
-          WHERE u.club_member=1 ORDER BY u.game_nickname,u.id`,id);
+          WHERE (r.response IS NOT NULL OR u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE))) ORDER BY u.game_nickname,u.id`,id,id);
         return ok({campfire,members,total:members.length,counts:{yes:members.filter(u=>u.response==='yes').length,no:members.filter(u=>u.response==='no').length,maybe:members.filter(u=>u.response==='maybe').length,unanswered:members.filter(u=>!u.response).length}});
       }
 
@@ -265,7 +342,7 @@ export default {
       if (path === "/api/profile") {
         const friends = await all(`
           SELECT * FROM friends
-          WHERE user_id = ? ORDER BY id
+          WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=friends.id) ORDER BY id
         `, me.id);
 
         return ok({
@@ -329,7 +406,7 @@ export default {
           WHERE user_id = ? AND game_tag = ?
         `, me.id, tag);
 
-        if (existing) return fail("Друг уже добавлен");
+        if(existing){if(await first("SELECT 1 FROM hidden_players WHERE kind='friend' AND player_id=?",existing.id)){await db.batch([stmt("DELETE FROM hidden_players WHERE kind='friend' AND player_id=?",existing.id),stmt("UPDATE friends SET game_nickname=?,verification_status='pending' WHERE id=?",nick,existing.id)]);return ok({});}return fail("Друг уже добавлен");}
 
         await run(`
           INSERT INTO friends
@@ -371,13 +448,13 @@ export default {
 
       if (path === "/api/parties") {
         const parties = await all(`
-          SELECT * FROM parties
+          SELECT * FROM parties WHERE ?=1 OR (status NOT IN ('completed','cancelled') AND julianday(start_at)>julianday('now'))
           ORDER BY start_at ASC
-        `);
+        `,(admin||moderator)&&body.admin===true?1:0);
 
         const bookings = await all(`
           SELECT b.id, b.party_id, b.game_nickname,
-            b.status, b.confirmed_at,
+            b.status, b.confirmed_at, (SELECT a.status FROM party_attendance a WHERE a.booking_id=b.id) AS attendance,
             CASE WHEN b.user_id = ?
               THEN 1 ELSE 0 END AS mine,
             CASE WHEN b.user_id = ?
@@ -412,8 +489,8 @@ export default {
 
         return ok({
           parties,
-          bookings,
-          blockedPlayers
+          bookings:bookings.filter(b=>parties.some(p=>p.id===b.party_id)),
+          blockedPlayers:blockedPlayers.filter(b=>parties.some(p=>p.id===b.party_id))
         });
       }
 
@@ -447,7 +524,7 @@ export default {
         if (friendId) {
           player = await first(`
             SELECT * FROM friends
-            WHERE id = ? AND user_id = ?
+            WHERE id = ? AND user_id = ? AND NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=friends.id)
           `, friendId, me.id);
         }
 
@@ -597,8 +674,8 @@ export default {
 
       if (path === "/api/polls") {
         const polls = await all(`
-          SELECT * FROM polls ORDER BY id DESC
-        `);
+          SELECT p.*,COALESCE(s.club_only,0) AS club_only,COALESCE(s.anonymous,1) AS anonymous FROM polls p LEFT JOIN poll_settings s ON s.poll_id=p.id WHERE ?=1 OR (p.status='open' AND (COALESCE(s.club_only,0)=0 OR ?=1)) ORDER BY p.id DESC
+        `,admin && body.admin===true?1:0,clubAccess?1:0);
 
         const options = await all(`
           SELECT o.*, COUNT(v.id) AS votes
@@ -613,7 +690,7 @@ export default {
           WHERE user_id = ?
         `, me.id);
 
-        return ok({ polls, options, myVotes });
+        const ids=new Set(polls.map(p=>p.id)); return ok({ polls, options:options.filter(o=>ids.has(o.poll_id)), myVotes:myVotes.filter(v=>ids.has(v.poll_id)) });
       }
 
       if (path === "/api/polls/vote") {
@@ -624,10 +701,10 @@ export default {
           FROM polls p
           JOIN poll_options o ON o.poll_id = p.id
           WHERE p.id = ? AND o.id = ?
-            AND p.status = 'open'
+            AND p.status = 'open' AND (?=1 OR NOT EXISTS (SELECT 1 FROM poll_settings s WHERE s.poll_id=p.id AND s.club_only=1))
           ON CONFLICT(poll_id, user_id) DO NOTHING
         `, me.id, Number(body.poll_id),
-           Number(body.option_id));
+           Number(body.option_id),clubAccess?1:0);
 
         if (!result.meta.changes) {
           return fail("Опрос закрыт или вы уже голосовали");
@@ -641,11 +718,11 @@ export default {
       if (path === "/api/members") {
         return ok({
           members: await all(`
-            SELECT id, game_nickname, club_member,
+            SELECT id, game_nickname, CASE WHEN id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR EXISTS(SELECT 1 FROM club_roster c WHERE c.active=1 AND c.user_id=users.id AND c.game_tag=users.game_tag COLLATE NOCASE) THEN 1 ELSE 0 END AS club_member,
               verification_status
             FROM users
             WHERE game_nickname IS NOT NULL
-              AND verification_status = 'approved'
+              AND verification_status = 'approved' AND NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=users.id)
             ORDER BY game_nickname
           `)
         });
@@ -654,7 +731,7 @@ export default {
       // МОЙ КЛУБ
 
       if (path === "/api/club") {
-        if (!me.club_member && !owner) {
+        if (!clubAccess) {
           return fail("Раздел для участников клуба", 403);
         }
 
@@ -668,7 +745,7 @@ export default {
           FROM users u
           LEFT JOIN club_rating r
             ON r.user_id = u.id AND r.period = ?
-          WHERE u.club_member = 1
+          WHERE (u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)))
           ORDER BY points DESC, u.id
         `, period);
 
@@ -689,13 +766,13 @@ export default {
       if (path === "/api/admin/users") {
         return ok({
           users: await all(`
-            SELECT *, CASE WHEN id = ? THEN 1 ELSE 0 END AS is_owner FROM users ORDER BY id DESC
+            SELECT u.*, CASE WHEN u.id = ? THEN 1 ELSE 0 END AS is_owner, CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS roster_member FROM users u WHERE NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id) ORDER BY id DESC
           `, Number(ownerSetting?.value || 0)),
           friends: await all(`
             SELECT f.*, u.telegram_username
             FROM friends f
             JOIN users u ON u.id = f.user_id
-            ORDER BY f.id DESC
+            WHERE NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=f.id) ORDER BY f.id DESC
           `)
         });
       }
@@ -716,7 +793,7 @@ export default {
         );
 
         if (!player) return fail("Игрок не найден");
-        if(table==="users" && String(player.id)===String(ownerSetting?.value) && !owner)return fail("Нет доступа",403);
+        if(table==="users" && (String(player.id)===String(ownerSetting?.value)||["admin","moderator"].includes(player.role)) && !owner)return fail("Нет доступа",403);
 
         if (status === "approved" &&
             (!player.game_tag || !player.game_nickname)) {
@@ -747,12 +824,14 @@ export default {
 
       if (path === "/api/admin/club-member") {
         if(String(body.user_id)===String(ownerSetting?.value) && (body.club_member !== true || !owner))return fail("Нельзя исключить владельца клуба",403);
-        await run(`
-          UPDATE users SET club_member = ?
-          WHERE id = ?
-        `, body.club_member === true ? 1 : 0,
-           Number(body.user_id));
-
+        const u=await first('SELECT * FROM users WHERE id=?',Number(body.user_id));
+        if(!u || !u.game_tag || !u.game_nickname)return fail('Игрок должен заполнить профиль');
+        if(body.club_member===true){
+          const existing=await first('SELECT * FROM club_roster WHERE game_tag=? COLLATE NOCASE',u.game_tag);
+          if(existing?.user_id && existing.user_id!==u.id)return fail('Тег уже привязан');
+          await run(`INSERT INTO club_roster(game_nickname,game_tag,user_id,active) VALUES(?,?,?,1) ON CONFLICT(game_tag) DO UPDATE SET created_at=CASE WHEN active=0 THEN CURRENT_TIMESTAMP ELSE created_at END,active=1,game_nickname=excluded.game_nickname,user_id=excluded.user_id`,u.game_nickname,u.game_tag,u.id);
+        }else {await awardsFor(u.game_tag);await run('UPDATE club_roster SET active=0 WHERE user_id=? OR game_tag=? COLLATE NOCASE',u.id,u.game_tag);}
+        await run('UPDATE users SET club_member=? WHERE id=?',body.club_member===true?1:0,u.id);
         await log('club-member', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
@@ -878,7 +957,8 @@ export default {
             INSERT INTO poll_options (poll_id, title)
             SELECT (SELECT MAX(id) FROM polls), value
             FROM json_each(?)
-          `, JSON.stringify(options))
+          `, JSON.stringify(options)),
+          stmt(`INSERT INTO poll_settings(poll_id,club_only,anonymous) VALUES((SELECT MAX(id) FROM polls),?,?)`,body.club_only===true?1:0,body.anonymous===false?0:1)
         ]);
 
         await log('poll/create', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
@@ -910,7 +990,7 @@ export default {
 
         const member = await first(`
           SELECT id FROM users
-          WHERE id = ? AND club_member = 1
+          WHERE id = ? AND (id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=users.id AND cr.game_tag=users.game_tag COLLATE NOCASE)))
         `, Number(body.user_id));
 
         if (!member) return fail("Участник клуба не найден");
