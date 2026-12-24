@@ -82,7 +82,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "5.0"
+          version: "5.1"
         });
       }
 
@@ -160,25 +160,40 @@ export default {
 
       const log = (action, details) => run("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,action,JSON.stringify(details));
       const historyFor = tag => all(`SELECT b.id,b.status AS booking_status,p.title,p.start_at,a.status AS attendance FROM bookings b JOIN parties p ON p.id=b.party_id LEFT JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE ORDER BY p.start_at DESC`,tag);
-      const partyAwardsFor = tag => all(`SELECT a.*, CASE WHEN pa.award_id IS NOT NULL OR (a.party_threshold IS NOT NULL AND a.party_threshold <= (SELECT COUNT(DISTINCT b.party_id) FROM bookings b JOIN party_attendance t ON t.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE AND t.status='present')) THEN 1 ELSE 0 END AS earned FROM awards a LEFT JOIN player_awards pa ON pa.award_id=a.id AND pa.game_tag=? COLLATE NOCASE WHERE a.active=1 AND NOT EXISTS (SELECT 1 FROM award_revocations r WHERE r.game_tag=? COLLATE NOCASE AND r.award_id=a.id) ORDER BY a.id`,tag,tag,tag);
+      const ruleFor = a => {
+        if(a.rule_json){try{return JSON.parse(a.rule_json)}catch{}}
+        return a.party_threshold?{type:'party',target:a.party_threshold}:a.code==='camp10'?{type:'camp',target:10}:a.code==='month1'?{type:'rating',target:1}:a.code==='club6'?{type:'months',target:6}:{type:'manual',target:0};
+      };
+      const catalog = async () => (await all(`SELECT a.*,s.value AS rule_json FROM awards a LEFT JOIN settings s ON s.key='award_rule:'||a.id WHERE a.active=1 ORDER BY a.id`)).map(a=>({...a,rule:ruleFor(a)}));
       const awardsFor = async tag => {
-        const rows=await partyAwardsFor(tag);
-        const u=tag?await first('SELECT id FROM users WHERE game_tag=? COLLATE NOCASE',tag):null;
+        const rows=await catalog();
+        const u=tag?await first("SELECT id FROM users WHERE game_tag=? COLLATE NOCASE AND verification_status='approved'",tag):null;
         const partyCount=tag?Number((await first(`SELECT COUNT(DISTINCT b.party_id) AS n FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE AND a.status='present'`,tag)).n):0;
         const campCount=u?Number((await first('SELECT COUNT(*) AS n FROM campfire_attendance WHERE user_id=?',u.id)).n):0;
         const monthWin=u?!!await first(`SELECT 1 FROM club_rating r WHERE r.user_id=? AND r.period<strftime('%Y-%m','now','+3 hours') AND r.points>0 AND NOT EXISTS (SELECT 1 FROM club_rating x WHERE x.period=r.period AND x.points>r.points)`,u.id):false;
-        const tenure=u?!!await first(`SELECT 1 FROM club_roster WHERE user_id=? AND game_tag=? COLLATE NOCASE AND active=1 AND datetime(created_at,'+6 months')<=datetime('now')`,u.id,tag):false;
-        const result=rows.map(a=>({...a,earned:Number(!!(a.earned||(a.code==='camp10'&&campCount>=10)||(a.code==='month1'&&monthWin)||(a.code==='club6'&&tenure))),progress:a.party_threshold?partyCount:a.code==='camp10'?campCount:null,target:a.party_threshold||(a.code==='camp10'?10:null)}));
-        if(tag){const earned=result.filter(a=>a.earned);if(earned.length)await db.batch(earned.map(a=>stmt('INSERT OR IGNORE INTO player_awards(game_tag,award_id) VALUES(?,?)',tag,a.id)));}
+        const tenure=u?await first(`SELECT created_at FROM club_roster WHERE user_id=? AND game_tag=? COLLATE NOCASE AND active=1`,u.id,tag):null;
+        let months=0;if(tenure){const t=new Date(tenure.created_at.replace(' ','T')+(tenure.created_at.endsWith('Z')?'':'Z'));const now=new Date();months=Math.max(0,(now.getUTCFullYear()-t.getUTCFullYear())*12+now.getUTCMonth()-t.getUTCMonth()-(now.getUTCDate()<t.getUTCDate()?1:0));}
+        const grants=tag?await all('SELECT award_id,granted_at FROM player_awards WHERE game_tag=? COLLATE NOCASE',tag):[];
+        const revoked=new Set(tag?(await all('SELECT award_id FROM award_revocations WHERE game_tag=? COLLATE NOCASE',tag)).map(x=>x.award_id):[]);
+        const result=rows.map(a=>{const r=a.rule,g=grants.find(x=>x.award_id===a.id),progress=({party:partyCount,camp:campCount,rating:Number(monthWin),months})[r.type]??null;return {...a,earned:Number(!revoked.has(a.id)&&!!(g||(tag&&r.type!=='manual'&&progress>=r.target))),progress,target:r.type==='manual'?null:r.target,granted_at:g?.granted_at||null};});
+        if(tag){const earned=result.filter(a=>a.earned&&!grants.some(g=>g.award_id===a.id));if(earned.length)await db.batch(earned.map(a=>stmt('INSERT OR IGNORE INTO player_awards(game_tag,award_id) VALUES(?,?)',tag,a.id)));}
         return result;
       };
       if(path==='/api/my-achievements') { const tag=me.verification_status==='approved'?me.game_tag:null; return ok({awards:await awardsFor(tag),history:tag?(await historyFor(tag)).filter(x=>x.attendance==='present'):[]}); }
       if(path==='/api/admin/player-base') {const players=await all(`WITH tags AS (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) SELECT t.game_tag,COALESCE(u.game_nickname,(SELECT f.game_nickname FROM friends f WHERE f.game_tag=t.game_tag COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=f.id) ORDER BY f.id DESC LIMIT 1),(SELECT b.game_nickname FROM bookings b WHERE b.game_tag=t.game_tag COLLATE NOCASE ORDER BY b.id DESC LIMIT 1),(SELECT c.game_nickname FROM club_roster c WHERE c.game_tag=t.game_tag COLLATE NOCASE)) AS nickname,u.id AS user_id,u.created_at,u.verification_status,(SELECT COUNT(DISTINCT b.party_id) FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=t.game_tag COLLATE NOCASE AND a.status='present') AS visits,CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS club_member FROM tags t LEFT JOIN users u ON u.game_tag=t.game_tag COLLATE NOCASE WHERE trim(t.game_tag)<>'' AND (u.id IS NULL OR NOT EXISTS (SELECT 1 FROM hidden_players hp WHERE hp.kind='user' AND hp.player_id=u.id)) AND (u.id IS NOT NULL OR EXISTS (SELECT 1 FROM bookings b WHERE b.game_tag=t.game_tag COLLATE NOCASE) OR EXISTS (SELECT 1 FROM club_roster c WHERE c.game_tag=t.game_tag COLLATE NOCASE AND c.active=1) OR EXISTS (SELECT 1 FROM friends f WHERE f.game_tag=t.game_tag COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM hidden_players hp WHERE hp.kind='friend' AND hp.player_id=f.id))) GROUP BY t.game_tag COLLATE NOCASE ORDER BY nickname`);const untagged=await all(`SELECT id AS user_id,COALESCE(game_nickname,first_name,telegram_username,'Игрок') AS nickname,NULL AS game_tag,created_at,verification_status,0 AS visits,0 AS club_member FROM users WHERE (game_tag IS NULL OR trim(game_tag)='') AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=users.id)`);return ok({players:[...players,...untagged]});}
-      if(path==='/api/admin/player-detail'){const tag=clean(body.tag,200);return ok({history:await historyFor(tag),awards:await awardsFor(tag),catalog:await all('SELECT * FROM awards WHERE active=1 ORDER BY id')});}
-      if(path==='/api/admin/attendance'){if(!['present','absent'].includes(body.status))return fail('Неверный статус');const b=await first(`SELECT b.id FROM bookings b JOIN parties p ON p.id=b.party_id WHERE b.id=? AND b.status IN ('booked','confirmed') AND julianday(p.start_at)<=julianday('now') AND p.status!='cancelled'`,Number(body.id));if(!b)return fail('Нельзя отметить эту запись');await run(`INSERT INTO party_attendance(booking_id,status,marked_by) VALUES(?,?,?) ON CONFLICT(booking_id) DO UPDATE SET status=excluded.status,marked_by=excluded.marked_by,marked_at=CURRENT_TIMESTAMP`,b.id,body.status,me.id);await log("attendance",{id:b.id,status:body.status});return ok({});}
+      if(path==='/api/admin/player-detail'){const tag=clean(body.tag,200);return ok({history:await historyFor(tag),awards:await awardsFor(tag),catalog:await catalog()});}
+      if(path==='/api/admin/attendance'){if(!['present','absent'].includes(body.status))return fail('Неверный статус');const b=await first(`SELECT b.id,b.game_tag FROM bookings b JOIN parties p ON p.id=b.party_id WHERE b.id=? AND b.status IN ('booked','confirmed') AND julianday(p.start_at)<=julianday('now') AND p.status!='cancelled'`,Number(body.id));if(!b)return fail('Нельзя отметить эту запись');await run(`INSERT INTO party_attendance(booking_id,status,marked_by) VALUES(?,?,?) ON CONFLICT(booking_id) DO UPDATE SET status=excluded.status,marked_by=excluded.marked_by,marked_at=CURRENT_TIMESTAMP`,b.id,body.status,me.id);await awardsFor(b.game_tag);await log("attendance",{id:b.id,status:body.status});return ok({});}
       if(path==='/api/admin/award-grant'){if(!owner)return fail('Нет доступа',403);const tag=clean(body.tag,200),id=Number(body.award_id);if(!tag||!await first(`SELECT 1 FROM (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) WHERE game_tag=? COLLATE NOCASE`,tag)||!await first('SELECT id FROM awards WHERE id=? AND active=1',id))return fail('Неверная награда');if(body.revoke===true){await db.batch([stmt('DELETE FROM player_awards WHERE game_tag=? AND award_id=?',tag,id),stmt('INSERT OR IGNORE INTO award_revocations(game_tag,award_id) VALUES(?,?)',tag,id)]);}else{await db.batch([stmt('DELETE FROM award_revocations WHERE game_tag=? AND award_id=?',tag,id),stmt('INSERT OR IGNORE INTO player_awards(game_tag,award_id,granted_by) VALUES(?,?,?)',tag,id,me.id)]);}await log("award-grant",{tag,id,revoke:body.revoke===true});return ok({});}
-      if(path==='/api/admin/awards'){if(!owner)return fail('Нет доступа',403);return ok({awards:await all('SELECT * FROM awards ORDER BY id')});}
-      if(path==='/api/admin/award-create'){if(!owner)return fail('Нет доступа',403);const title=clean(body.title,100),description=clean(body.description,500);if(!title||!description)return fail('Заполните название и описание');if(body.id)await run('UPDATE awards SET title=?,description=?,icon=? WHERE id=?',title,description,clean(body.icon,40)||'trophy',Number(body.id));else await run('INSERT INTO awards(title,description,icon) VALUES(?,?,?)',title,description,clean(body.icon,40)||'trophy');return ok({});}
+      if(path==='/api/admin/awards'){if(!owner)return fail('Нет доступа',403);return ok({awards:await catalog()});}
+      if(path==='/api/admin/award-refresh'){if(!owner)return fail('Нет доступа',403);const tag=clean(body.tag,200);if(!tag||!await first(`SELECT 1 FROM (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) WHERE game_tag=? COLLATE NOCASE`,tag))return fail('Игрок не найден');await awardsFor(tag);return ok({});}
+      if(path==='/api/admin/award-recipients'){if(!owner)return fail('Нет доступа',403);return ok({recipients:await all(`SELECT p.game_tag,p.granted_at,COALESCE((SELECT game_nickname FROM users WHERE game_tag=p.game_tag COLLATE NOCASE),(SELECT game_nickname FROM friends WHERE game_tag=p.game_tag COLLATE NOCASE LIMIT 1),(SELECT game_nickname FROM bookings WHERE game_tag=p.game_tag COLLATE NOCASE LIMIT 1),(SELECT game_nickname FROM club_roster WHERE game_tag=p.game_tag COLLATE NOCASE),p.game_tag) AS nickname FROM player_awards p WHERE p.award_id=? ORDER BY p.granted_at DESC`,Number(body.award_id))});}
+      if(path==='/api/admin/award-create'){
+        if(!owner)return fail('Нет доступа',403);const title=clean(body.title,100),description=clean(body.description,500);if(!title||!description)return fail('Заполните название и описание');
+        const icon=clean(body.icon,40)||'trophy';let id=Number(body.id)||0;let rule=null;
+        if(body.rule){const type=body.rule.type,target=type==='rating'?1:Number(body.rule.target);if(!['manual','party','camp','months','rating'].includes(type)||(type!=='manual'&&(!Number.isInteger(target)||target<1||target>10000)))return fail('Неверное условие награды');rule={type,target:type==='manual'?0:target};}
+        if(id){if(!await first('SELECT id FROM awards WHERE id=?',id))return fail('Награда не найдена');await run('UPDATE awards SET title=?,description=?,icon=? WHERE id=?',title,description,icon,id);}else{const r=await run('INSERT INTO awards(title,description,icon) VALUES(?,?,?)',title,description,icon);id=r.meta.last_row_id;}
+        if(rule)await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value','award_rule:'+id,JSON.stringify(rule));return ok({id});
+      }
 
       if(path==='/api/admin/roster') return ok({roster:await all('SELECT c.*,u.verification_status FROM club_roster c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.active DESC,c.game_nickname')});
       if(path==='/api/admin/roster/save') {
@@ -204,7 +219,7 @@ export default {
       }
       if(path==='/api/admin/poll/delete'){const id=Number(body.id);await db.batch([stmt('DELETE FROM poll_votes WHERE poll_id=?',id),stmt('DELETE FROM poll_options WHERE poll_id=?',id),stmt('DELETE FROM poll_settings WHERE poll_id=?',id),stmt('DELETE FROM polls WHERE id=?',id)]);await log('poll/delete',{id});return ok({});}
       if(path==='/api/admin/poll/voters'){const id=Number(body.id);if(!await first('SELECT 1 FROM poll_settings WHERE poll_id=? AND anonymous=0',id))return fail('Анонимное голосование',403);return ok({voters:await all(`SELECT o.title,COALESCE(u.game_nickname,u.first_name) AS nickname FROM poll_votes v JOIN poll_options o ON o.id=v.option_id JOIN users u ON u.id=v.user_id WHERE v.poll_id=?`,id)});}
-      if(path==='/api/admin/campfires/attendance'){if(!owner)return fail('Только владелец',403);const id=Number(body.campfire_id),uid=Number(body.user_id);if(!await first(`SELECT 1 FROM campfires WHERE id=? AND status!='cancelled' AND julianday(start_at)<=julianday('now')`,id)||!await first('SELECT 1 FROM users WHERE id=?',uid))return fail('Сбор ещё не прошёл');if(body.present)await run('INSERT OR IGNORE INTO campfire_attendance(campfire_id,user_id) VALUES(?,?)',id,uid);else await run('DELETE FROM campfire_attendance WHERE campfire_id=? AND user_id=?',id,uid);return ok({});}
+      if(path==='/api/admin/campfires/attendance'){if(!owner)return fail('Только владелец',403);const id=Number(body.campfire_id),uid=Number(body.user_id);if(!await first(`SELECT 1 FROM campfires WHERE id=? AND status!='cancelled' AND julianday(start_at)<=julianday('now')`,id)||!await first('SELECT 1 FROM users WHERE id=?',uid))return fail('Сбор ещё не прошёл');if(body.present)await run('INSERT OR IGNORE INTO campfire_attendance(campfire_id,user_id) VALUES(?,?)',id,uid);else await run('DELETE FROM campfire_attendance WHERE campfire_id=? AND user_id=?',id,uid);const u=await first('SELECT game_tag FROM users WHERE id=?',uid);if(u?.game_tag)await awardsFor(u.game_tag);return ok({});}
       if(path==='/api/guides'||path==='/api/admin/guides'){
         const edit=path.startsWith('/api/admin/');const guides=await all(`SELECT g.*,c.title AS category,(SELECT COUNT(*) FROM guide_likes WHERE guide_id=g.id) AS likes,(SELECT COUNT(*) FROM guide_views WHERE guide_id=g.id) AS views FROM guides g LEFT JOIN guide_categories c ON c.id=g.category_id WHERE ?=1 OR (g.status='published' AND (g.club_only=0 OR ?=1)) ORDER BY g.is_pinned DESC,g.updated_at DESC`,edit?1:0,clubAccess?1:0);
         return ok({guides,categories:await all('SELECT * FROM guide_categories ORDER BY sort_order,id')});
@@ -223,6 +238,7 @@ export default {
         if(id)await run('UPDATE guides SET category_id=?,title=?,description=?,content=?,status=?,club_only=?,is_pinned=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',...args,id);else{const r=await run('INSERT INTO guides(category_id,title,description,content,status,club_only,is_pinned,author_id) VALUES(?,?,?,?,?,?,?,?)',...args,me.id);id=r.meta.last_row_id;}return ok({id});
       }
       if(path==='/api/admin/guides/image'){const id=Number(body.id);const data=body.data;if(typeof data!=='string'||data.length>500000||!/^[A-Za-z0-9+/]+={0,2}$/.test(data)||!await first('SELECT 1 FROM guides WHERE id=?',id))return fail('Неверное изображение');if(Number((await first('SELECT COUNT(*) AS n FROM guide_images WHERE guide_id=?',id)).n)>=8)return fail('Максимум 8 фото');if(body.cover)await run('UPDATE guide_images SET is_cover=0 WHERE guide_id=?',id);await run("INSERT INTO guide_images(guide_id,mime_type,image_data,is_cover) VALUES(?,'image/jpeg',?,?)",id,data,body.cover?1:0);return ok({});}
+      if(path==='/api/admin/guides/image-cover'){const id=Number(body.id);const im=await first('SELECT guide_id FROM guide_images WHERE id=?',id);if(!im)return fail('Фото не найдено');await db.batch([stmt('UPDATE guide_images SET is_cover=0 WHERE guide_id=?',im.guide_id),stmt('UPDATE guide_images SET is_cover=1 WHERE id=?',id)]);return ok({});}
       if(path==='/api/admin/guides/image-delete'){await run('DELETE FROM guide_images WHERE id=?',Number(body.id));return ok({});}
       if(path==='/api/admin/guides/delete'){const id=Number(body.id);await db.batch([stmt('DELETE FROM guide_images WHERE guide_id=?',id),stmt('DELETE FROM guide_likes WHERE guide_id=?',id),stmt('DELETE FROM guide_views WHERE guide_id=?',id),stmt('DELETE FROM guides WHERE id=?',id)]);return ok({});}
       if(path==='/api/admin/guide-categories/save'){const title=clean(body.title,100);if(!title)return fail('Введите название');if(body.id)await run('UPDATE guide_categories SET title=? WHERE id=?',title,Number(body.id));else await run('INSERT INTO guide_categories(title) VALUES(?)',title);return ok({});}
@@ -286,7 +302,7 @@ export default {
         if (body.id) {
           const result=await run("UPDATE campfires SET title=?,start_at=?,organizer=?,description=? WHERE id=? AND status='active' AND julianday(start_at)>julianday('now')",...args,Number(body.id));
           if (!result.meta.changes) return fail("Сбор недоступен для изменения");
-        } else await run("INSERT INTO campfires(title,start_at,organizer,description) VALUES(?,?,?,?)",...args);
+        } else await run("INSERT INTO campfires(title,start_at,organizer,description,location) VALUES(?,?,?,?,?)",...args,args[2]);
         await log('campfires/save', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
@@ -340,6 +356,7 @@ export default {
       // ПРОФИЛЬ
 
       if (path === "/api/profile") {
+        if(me.game_tag && me.verification_status==='approved')await awardsFor(me.game_tag);
         const friends = await all(`
           SELECT * FROM friends
           WHERE user_id = ? AND NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=friends.id) ORDER BY id
@@ -793,6 +810,7 @@ export default {
         );
 
         if (!player) return fail("Игрок не найден");
+        if(table==="users" && String(player.id)===String(ownerSetting?.value) && status!=="approved")return fail("Верификация владельца защищена",403);
         if(table==="users" && (String(player.id)===String(ownerSetting?.value)||["admin","moderator"].includes(player.role)) && !owner)return fail("Нет доступа",403);
 
         if (status === "approved" &&
@@ -878,12 +896,12 @@ export default {
         await run(`
           INSERT INTO parties (
             title, start_at, organizer, reward,
-            capacity, description, rules, status
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open')
+            capacity, description, rules, location, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open')
         `, title, date.toISOString(),
            clean(body.organizer,150)||me.game_nickname||me.first_name||"Организатор", reward, capacity,
            clean(body.description, 4000),
-           partyRules);
+           partyRules,clean(body.organizer,150)||me.game_nickname||me.first_name||"Организатор");
 
         await log('party/create', {title,start_at:date.toISOString()});
         return ok({});
