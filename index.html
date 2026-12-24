@@ -430,6 +430,35 @@ body[data-page="home"] #home .nextparty{
   aspect-ratio:5.85;min-height:60px;
 }
 
+
+/* v5.1 internal sections only */
+body:not([data-page="home"]) .gold-mini{display:inline-flex;width:24px;height:24px;vertical-align:middle;align-items:center;justify-content:center;color:#f5ce83;filter:drop-shadow(0 1px 3px #a95b23);flex:none}
+body:not([data-page="home"]) .gold-mini svg{display:block;width:100%;height:100%;max-width:100%;max-height:100%}
+#awards .award-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0 22px}
+#awards .award-tile{min-width:0;margin:0;padding:10px 5px;text-align:center;border:1px solid #85526f;border-radius:15px;background:linear-gradient(145deg,#51213b,#2c142b)}
+#awards .award-tile summary{list-style:none;display:flex;flex-direction:column;align-items:center;gap:6px;color:#edc98e;font-size:12px;overflow-wrap:anywhere;line-height:1.2}
+#awards .award-tile summary::-webkit-details-marker{display:none}
+#awards .award-tile .gold-mini{width:37px;height:37px}
+#awards .award-tile small{font-size:11px;color:#d9b8cb}
+#awards .award-tile.locked .gold-mini{color:#987c90;filter:none}
+#awards .award-tile.earned{border-color:#e5b66e;box-shadow:0 0 12px #e6a14a44}
+#awards .award-tile p{font-size:11px;margin:8px 0 0;overflow-wrap:anywhere}
+#admin .compact-detail{border-bottom:1px solid #a8618055;padding:7px 0;margin:0}
+#admin .icon-picker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:8px 0}
+#admin .icon-picker button{display:flex;flex-direction:column;align-items:center;padding:7px 2px;min-width:0;margin:0;font-size:10px;gap:4px}
+#admin .icon-picker .selected{border-color:#f6cb82;box-shadow:0 0 8px #f6cb8255}
+#admin .award-player{padding:7px 0;display:flex;align-items:center;gap:8px}
+#admin input[type=checkbox]{appearance:none;-webkit-appearance:none;width:36px;height:21px;border-radius:20px;background:#281a30;border:1px solid #a35b85;position:relative;flex:none;margin:0 7px 0 0;vertical-align:middle;padding:0}
+#admin input[type=checkbox]::after{content:'';position:absolute;top:3px;left:3px;width:13px;height:13px;background:#ce9eb9;border-radius:50%}
+#admin input[type=checkbox]:checked{background:#a63266;border-color:#ffc1df}
+#admin input[type=checkbox]:checked::after{left:18px;background:#ffe0a6}
+#club .card{padding:14px 16px;box-shadow:inset 0 0 15px #e3549a15,0 0 9px #ed72b329;border-color:#cc709e}
+#club .club-cover{aspect-ratio:1086/678;overflow:hidden;margin-bottom:-7vw}
+#club .club-cover .approved-banner{width:106%;height:auto;left:-3%}
+#club h2{position:relative;margin-top:16px}
+#events .event-cover,#records .event-cover{max-height:140px;object-fit:cover}
+
+#events .party-compact p,#records .party-compact p{margin:6px 0;font-size:14px}#events .party-compact h3,#records .party-compact h3{margin:8px 0}#events .party-compact button,#records .party-compact button{margin-top:12px}#club .card details summary{color:#f5ce83}body:not([data-page="home"]) section.active>.card{box-shadow:inset 0 0 12px #ec60a311,0 0 8px #e971b31c}#admin .compact-detail summary{font-size:14px;overflow-wrap:anywhere}#admin .award-player{overflow-wrap:anywhere}#admin [hidden]{display:none!important}
 </style>
 
 </head>
@@ -542,7 +571,7 @@ $('toast').style.display='none';
 
 async function api(path,data={}){
 
-const response=await fetch('/api/'+path,{
+let response;try{response=await fetch('/api/'+path,{
 
 method:'POST',
 
@@ -558,7 +587,8 @@ initData:tg?.initData || ''
 
 });
 
-const result=await response.json();
+}catch(e){throw new Error('Не удалось связаться с сервером. Проверь интернет, затем обнови список перед повтором.');}
+let result;try{result=await response.json();}catch(e){throw new Error('Сервер вернул неожиданный ответ. Открой приложение заново.');}
 
 if(!response.ok || !result.success){
 
@@ -582,7 +612,7 @@ await api(path,data);
 
 notify(message || 'Готово 💗');
 
-if(page==='events')await eventTab(eventMode);else await show(page,false);
+if(page==='events')await eventTab(eventMode);else {await show(page,false);if(page==='admin'&&path==='admin/verify')$('verifyList')?.closest('.admin-group')?.setAttribute('open','');}
 
 }catch(e){
 
@@ -598,7 +628,7 @@ busy=false;
 
 function dateText(value){
 
-const date=new Date(value);
+const date=new Date(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$/.test(value)?value.replace(' ','T')+'+03:00':value);
 
 if(!Number.isFinite(date.getTime()))return value || '';
 
@@ -700,7 +730,7 @@ b.dataset.page===next ||
 
 (b.dataset.page==='profile' &&
 
-['club','admin'].includes(next)));
+next==='admin'));
 
 });
 
@@ -897,7 +927,7 @@ html+='<button class="secondary" onclick="show(\'club\')">🏆 Мой клуб</
 
 if(me.is_staff){
 
-html+='<button onclick="show(\'admin\')">⚙️ Админ-панель</button>';
+html+='<button onclick="show(\'admin\')">Админ-панель</button>';
 
 }
 
@@ -1038,7 +1068,7 @@ name:f.game_nickname
 
 }
 
-if(mode==='upcoming'||mode==='archive'){html+=card('<img class="event-cover" src="/party.webp"><h3>'+esc(p.title)+'</h3><p>'+esc(dateText(p.start_at))+' · '+esc(p.reward)+' рубинов</p><p>Организатор: '+esc(p.organizer||'Уточняется')+' · Свободно: '+Math.max(0,p.capacity-main.length)+'</p><button onclick="openParty('+p.id+')">Подробнее</button>');continue;}
+if(mode==='upcoming'||mode==='archive'){html+=card('<div class="party-compact"><img class="event-cover" src="/party.webp"><h3>'+esc(p.title)+'</h3><p>'+goldIcon('events')+' '+esc(dateText(p.start_at))+'</p><p>'+goldIcon('gem')+' '+esc(p.reward)+' рубинов · '+goldIcon('records')+' '+Math.max(0,p.capacity-main.length)+' / '+p.capacity+' мест</p><small>Организатор: '+esc(p.organizer||'Уточняется')+'</small><button onclick="openParty('+p.id+')">Подробнее</button></div>');continue;}
 let content='<img class="event-cover" src="/party.webp" alt="Пати">'+
 
 statusBadge(open?'open':p.status==='open'?'closed':p.status)+
@@ -1354,7 +1384,7 @@ function campForm(c={}){
  const dt=c.start_at?new Date(new Date(c.start_at).getTime()+10800000).toISOString().slice(0,16):'';
  return '<div class="camp-admin"><label>Название</label><input id="'+prefix+'title" value="'+esc(c.title||'Сбор у костра')+'"><label>Дата и время (МСК)</label><input type="datetime-local" id="'+prefix+'date" value="'+esc(dt)+'"><label>Организатор</label><input id="'+prefix+'location" value="'+esc(c.organizer||me.game_nickname||me.first_name||'Уточняется')+'"><label>Описание</label><textarea id="'+prefix+'desc">'+esc(c.description||'')+'</textarea><button onclick="saveCamp('+id+')">'+(id?'Сохранить изменения':'Создать костёр')+'</button></div>';
 }
-function saveCamp(id){const p='cf'+id;if(!val(p+'date'))return notify('Укажи дату и время');return act('admin/campfires/save',{id,title:val(p+'title'),start_at:val(p+'date')+':00+03:00',organizer:val(p+'location'),description:val(p+'desc')},'Костёр сохранён');}
+function saveCamp(id){const p='cf'+id;if(!val(p+'date'))return notify('Укажи дату и время');return act('admin/campfires/save',{id,title:val(p+'title'),start_at:moscowInput(val(p+'date')),organizer:val(p+'location'),description:val(p+'desc')},'Костёр сохранён');}
 function campfireCards(items,adminView){
  const active=c=>c.status==='active'&&new Date(c.start_at).getTime()>Date.now();
  const render=c=>{const id=Number(c.id);let h='<img class="event-cover" src="/campfire.webp" alt="Костёр"><h3>'+esc(c.title)+'</h3><p>📅 '+esc(dateText(c.start_at))+'</p><p>'+esc(c.organizer||'Уточняется')+'</p><p>'+esc(c.description||'')+'</p>';
@@ -1377,7 +1407,7 @@ const camp=await api('campfires/list');
 let html='<div class="club-cover"><img class="approved-banner" src="/club-final.webp" alt="Своя лига — клуб"></div><h2>Наш клуб</h2>'+
 
 '<p>Рейтинг за '+esc(new Date(d.period+'-01T12:00:00Z').toLocaleDateString('ru-RU',{month:'long',year:'numeric'}))+'</p>';
-html+=card('<details open><summary>🔥 Расписание костров</summary>'+campfireCards(camp.campfires,false)+'</details>');
+html+=card('<details open><summary>'+goldIcon('flame')+' Расписание костров</summary>'+campfireCards(camp.campfires,false)+'</details>');
 
 html+=card('<h3>Топ-5 игроков</h3>'+
 
@@ -1385,7 +1415,7 @@ html+=card('<h3>Топ-5 игроков</h3>'+
 
 '<div class="line">'+
 
-(['🥇','🥈','🥉','4.','5.'][i])+' '+
+(i<3?goldIcon('medal'):'')+' '+(i+1)+'. '+
 
 esc(r.game_nickname || 'Игрок')+
 
@@ -1404,16 +1434,6 @@ html+=card('<h3>Необходимо подтянуть активность</h3
 '<br>Осталось: '+(r.target_points-r.points)+'</p></div>'
 
 ).join(''):'<p>Нет игроков ниже установленной цели.</p>'));
-
-html+=card('<h3>Общий рейтинг</h3>'+
-
-d.rating.map((r,i)=>
-
-'<div class="line">'+(i+1)+'. '+
-
-esc(r.game_nickname || 'Игрок')+' — '+r.points+'</div>'
-
-).join(''));
 
 if(d.chats.length){
 
@@ -1477,9 +1497,9 @@ api('admin/rules')
 
 generalRules=rulesData.rules || '';
 if(me.role==='moderator'&&!me.is_owner)return moderatorPanel(users,events);
-const camp=await api('campfires/list',{admin:true}).catch(()=>({campfires:[]}));
+const camp=await api('campfires/list',{admin:true});
 
-let html='<h2>⚙️ Админ-панель</h2>'+
+let html='<h2>Админ-панель</h2>'+
 
 '<p>Управление сообществом «Своя лига».</p>';
 
@@ -1488,13 +1508,13 @@ if(me.is_owner)html+=await awardAdmin();
 html+=await rosterPanel();
 html+=await guideAdmin();
 html+=await extraAdmin();
-html+=card('<h3>🔥 Управление кострами</h3>'+campForm()+campfireCards(camp.campfires,true));
+html+=card('<h3>Управление кострами</h3>'+campForm()+campfireCards(camp.campfires,true));
 
 // ОБЩИЕ ПРАВИЛА
 
 html+=card(
 
-'<h3>📋 Общие правила пати</h3>'+
+'<h3>Общие правила пати</h3>'+
 
 '<p class="muted">Эти правила автоматически подставляются при создании новых мероприятий. Изменение не затрагивает уже опубликованные пати.</p>'+
 
@@ -1548,7 +1568,7 @@ home.news.map(n=>
 
 html+=card(
 
-'<h3>📊 Создать голосование</h3>'+
+'<h3>Создать голосование</h3>'+
 
 '<label>Вопрос</label>'+
 
@@ -1578,52 +1598,18 @@ polls.polls.map(p=>
 
 // ВЕРИФИКАЦИЯ
 
-html+='<h2>💎 Верификация игроков</h2>';
-
-const players=[
-
-...users.users.map(u=>({...u,type:'user'})),
-
-...users.friends.map(f=>({...f,type:'friend'}))
-
-];
-
-const pending=players.filter(p=>
-
-p.verification_status==='pending' && p.game_tag
-
-);
-
-html+=card(
-
-'<h3>Ожидают проверки: '+pending.length+'</h3>'+
-
-'<p>Одобряй игрока только после получения скриншота рубинов в Telegram.</p>'+
-
-(pending.length?pending.map(playerAdmin).join(''):
-
-'<p>Новых заявок нет.</p>')
-
-);
-
-html+=card(
-
-'<details><summary>Все игроки ('+players.length+')</summary>'+
-
-players.map(playerAdmin).join('')+'</details>'
-
-);
+html+=verificationPanel(users);
 
 // УПРАВЛЕНИЕ КЛУБОМ
 
 users.users.forEach(u=>{u.club_member=u.roster_member??u.club_member;});
 clubAdminUsers=users.users.slice().sort((a,b)=>clubName(a).localeCompare(clubName(b),'ru'));
 clubAdminLimit=10;
-html+=card('<h3>Управление клубом ('+clubAdminUsers.filter(u=>u.club_member).length+')</h3><input id="clubSearch" placeholder="Поиск по игровому нику" oninput="clubAdminLimit=10;renderClubAdmin()"><div id="clubAdminList">'+clubAdminMarkup('')+'</div>');
+
 
 html+=card(
 
-'<h3>🏆 Обновить рейтинг</h3>'+
+'<h3>Обновить рейтинг</h3>'+
 
 '<label>Участник клуба</label>'+
 
@@ -1689,34 +1675,11 @@ notify('Общие правила восстановлены');
 
 }
 
-function playerAdmin(p){
-
-return '<div class="line"><b>'+
-
-esc(p.game_nickname || p.first_name || 'Без ника')+
-
-'</b><p>Тег: '+esc(p.game_tag || 'Не указан')+
-
-'\nTelegram: '+esc(p.telegram_username?
-
-'@'+p.telegram_username:'Не указан')+
-
-'\n'+(p.type==='friend'?'Добавленный друг':'Пользователь')+
-
-'</p>'+statusBadge(p.verification_status)+
-
-'<button onclick="verifyPlayer(\''+p.type+'\','+p.id+',\'approved\')">✓ Одобрить</button>'+
-
-'<div class="row">'+
-
-'<button class="danger" onclick="verifyPlayer(\''+p.type+'\','+p.id+',\'rejected\')">Отклонить</button>'+
-
-'<button class="secondary" onclick="verifyPlayer(\''+p.type+'\','+p.id+',\'pending\')">Сбросить</button>'+
-
-'</div>'+(!p.is_owner&&(p.type==='friend'||me.is_owner)?'<button class="danger" onclick="deletePlayer(\''+p.type+'\','+p.id+')">Удалить игрока</button>':'')+'</div>';
-
-}
-
+function playerAdmin(p){const name=esc(p.game_nickname||p.first_name||'Без ника'),role=p.is_owner?'Владелец':p.type==='friend'?'Добавленный друг':({admin:'Администратор',moderator:'Модератор'}[p.role]||'Игрок');const btn=(status,label,cls='secondary')=>'<button class="'+cls+'" onclick="verifyPlayer(\''+p.type+'\','+p.id+',\''+status+'\')">'+label+'</button>';return '<details class="compact-detail"><summary>'+name+' · '+esc(p.game_tag||'Без тега')+' · '+role+'</summary><p>Telegram: '+esc(p.telegram_username?'@'+p.telegram_username:'Не указан')+'</p>'+statusBadge(p.verification_status)+(p.is_owner?'':(p.verification_status==='pending'?btn('approved','Одобрить')+btn('rejected','Отклонить','danger'):btn('pending','Вернуть на проверку'))+((p.type==='friend'||me.is_owner)?'<button class="danger" onclick="deletePlayer(\''+p.type+'\','+p.id+')">Удалить игрока</button>':''))+'</details>';}
+let verifyRows=[];
+function verificationPanel(users){verifyRows=[...users.users.map(u=>({...u,type:'user'})),...users.friends.map(u=>({...u,type:'friend'}))];return card('<h3>Верификация игроков</h3><input id="verifySearch" placeholder="Поиск по нику или тегу" oninput="filterVerify()"><div id="verifyList">'+verifyMarkup(verifyRows)+'</div>');}
+function verifyMarkup(rows){return [['pending','Ожидают проверки'],['approved','Верифицированные'],['rejected','Отклонённые']].map(([k,t])=>{const list=rows.filter(p=>p.verification_status===k);return '<details '+(k==='pending'?'open':'')+'><summary>'+t+' ('+list.length+')</summary>'+(list.map(playerAdmin).join('')||'<p>Нет игроков</p>')+'</details>';}).join('');}
+function filterVerify(){const q=val('verifySearch').toLowerCase();$('verifyList').innerHTML=verifyMarkup(verifyRows.filter(p=>[p.game_nickname,p.game_tag,p.first_name].join(' ').toLowerCase().includes(q)));}
 function verifyPlayer(type,id,status){
 
 if(!confirm('Изменить статус верификации игрока?'))return;
@@ -1778,7 +1741,7 @@ act('admin/party/create',{
 
 title:val('partyTitle'),
 
-start_at:val('partyDate')+':00+03:00',
+start_at:moscowInput(val('partyDate')),
 
 organizer:val('partyLocation'),
 
@@ -1892,7 +1855,7 @@ async function eventTab(mode){eventMode=mode;const target=page;const v=++viewVer
 async function renderNews(){const d=await api('home');return '<h2>События</h2><button onclick="show(\'polls\')">Активные голосования</button>'+ (d.news.length?d.news.map(n=>card('<h3>'+esc(n.title)+'</h3><p>'+esc(n.content)+'</p>')).join(''):empty('Пока нет новостей.'));}
 async function renderSchedule(){const d=await api('parties');return '<h2>Расписание</h2>'+ (d.parties.filter(p=>new Date(p.start_at)>new Date()&&p.status!=='cancelled').map(p=>card('<h3>'+esc(p.title)+'</h3><p>'+esc(dateText(p.start_at))+'</p><button onclick="show(\'events\')">К пати</button>')).join('')||empty('Нет ближайших мероприятий.'));}
 async function renderGuides(){const d=await api('guides');guideList=d.guides;return '<h2>Гайды</h2><input id="guideSearch" placeholder="Поиск" oninput="filterGuides()"><select id="guideCategory" onchange="filterGuides()"><option value="">Все категории</option>'+d.categories.map(c=>'<option value="'+c.id+'">'+esc(c.title)+'</option>').join('')+'</select><div id="guideList">'+guideMarkup(guideList)+'</div>'; }
-async function renderMore(){return '<h2>Ещё</h2>'+[['members','Игроки'],['notifications','Уведомления']].map(([k,t])=>card('<button onclick="show(\''+k+'\')">'+t+'</button>')).join('')+card('<h3>Помощь</h3><button onclick="contactAdmin()">Связаться с администрацией</button>')+'<small class="ui-version">Интерфейс v5.0.6</small>';}
+async function renderMore(){return '<h2>Ещё</h2>'+[['members','Игроки'],['notifications','Уведомления']].map(([k,t])=>card('<button onclick="show(\''+k+'\')">'+t+'</button>')).join('')+card('<h3>Помощь</h3><button onclick="contactAdmin()">Связаться с администрацией</button>')+'<small class="ui-version">Интерфейс v5.1</small>';}
 async function renderChats(){const d=await api('chats');return '<h2>Чаты</h2>'+ (d.chats.map(c=>card('<h3>'+esc(c.icon||'')+' '+esc(c.title)+'</h3><p>'+esc(c.description)+'</p>'+(/^https:\/\/t\.me\//.test(c.link)?'<a href="'+esc(c.link)+'">Открыть в Telegram</a>':''))).join('')||empty('Чаты пока не добавлены.'));}
 function field(id,label,value='',type='text'){return '<label>'+esc(label)+'</label><input type="'+type+'" id="'+id+'" value="'+esc(value)+'">';}
 function checkField(id,label,value){return '<label class="check"><input type="checkbox" id="'+id+'" '+(value?'checked':'')+'>'+esc(label)+'</label>';}
@@ -1910,14 +1873,14 @@ function filterLogs(reset=true){if(reset)logLimit=10;const who=val('logWho'),dat
 
 async function extraAdmin(){const c=await api('admin/chats');let out=card('<h3>Чаты</h3><details><summary>Добавить чат</summary>'+chatForm()+'</details>'+c.chats.map(x=>'<details><summary>'+esc(x.title)+'</summary>'+chatForm(x)+'</details>').join(''));if(me.is_owner){const [t,l]=await Promise.all([api('admin/team'),api('admin/logs')]);out+=card('<h3>Команда</h3><p><b>'+esc(me.game_nickname||me.first_name)+'</b> · Владелец</p><p class="muted">Назначить помощника можно после его регистрации в приложении.</p>'+t.users.filter(u=>u.id!==me.id).map(u=>'<div class="line">'+esc(u.game_nickname||u.first_name)+'<select id="role'+u.id+'">'+['user','admin','moderator'].map(r=>'<option '+(r===u.role?'selected':'')+' value="'+r+'">'+({user:'Игрок',admin:'Администратор',moderator:'Модератор'}[r])+'</option>').join('')+'</select><button onclick="act(\'admin/team/save\',{id:'+u.id+',role:val(\'role'+u.id+'\')})">Сохранить роль</button></div>').join(''))+card('<h3>Журнал действий</h3>'+logPanel(l.logs));}return out;}
 function partyEdit(p,bookings){const k='edit'+p.id;const dt=new Date(new Date(p.start_at).getTime()+10800000).toISOString().slice(0,16);return '<details><summary>Редактировать</summary>'+field(k+'title','Название',p.title)+field(k+'date','Дата МСК',dt,'datetime-local')+field(k+'org','Организатор',p.organizer)+field(k+'reward','Рубины',p.reward,'number')+field(k+'cap','Места',p.capacity,'number')+field(k+'desc','Описание',p.description)+'<button onclick="editParty('+p.id+')">Сохранить</button></details><details><summary>Записи игроков</summary>'+bookings.filter(b=>Number(b.party_id)===Number(p.id)).map(b=>'<p>'+esc(b.game_nickname)+' · '+esc(statusText(b.status))+'<button class="danger" onclick="cancelAdminBooking('+b.id+')">Отменить запись</button></p>').join('')+'</details>';}
-function editParty(id){const k='edit'+id;act('admin/party/edit',{party_id:id,title:val(k+'title'),start_at:val(k+'date')+':00+03:00',organizer:val(k+'org'),reward:Number(val(k+'reward')),capacity:Number(val(k+'cap')),description:val(k+'desc')});}
+function editParty(id){const k='edit'+id;act('admin/party/edit',{party_id:id,title:val(k+'title'),start_at:moscowInput(val(k+'date')),organizer:val(k+'org'),reward:Number(val(k+'reward')),capacity:Number(val(k+'cap')),description:val(k+'desc')});}
 function cancelAdminBooking(id){if(confirm('Отменить запись игрока?'))act('admin/booking/cancel',{booking_id:id});}
 function partyCreateForm(events){
 // СОЗДАНИЕ ПАТИ
 
 return card(
 
-'<h3>🎉 Создать пати</h3>'+
+'<h3>Создать пати</h3>'+
 
 '<label>Название мероприятия</label>'+
 
@@ -1986,7 +1949,7 @@ esc(statusText(s))+'</option>'
 
 ;return card('<h3>Управление пати</h3>'+(events.parties.filter(active).map(render).join('')||'<p>Нет актуальных пати.</p>'))+card('<h3>Архив пати</h3>'+(events.parties.filter(p=>!active(p)).map(p=>'<div class="line"><b>'+esc(p.title)+'</b><p>'+esc(dateText(p.start_at))+'</p><details><summary>Список участников</summary>'+ (events.bookings.filter(b=>Number(b.party_id)===Number(p.id)).map(b=>'<p>'+esc(b.game_nickname)+' · '+esc(b.attendance==='present'?'Посетил':b.attendance==='absent'?'Неявка':statusText(b.status))+'</p>'+(['booked','confirmed'].includes(b.status)&&p.status!=='cancelled'&&new Date(p.start_at)<=new Date()?'<button onclick="act(\'admin/attendance\',{id:'+b.id+',status:\'present\'})">Пришёл</button><button onclick="act(\'admin/attendance\',{id:'+b.id+',status:\'absent\'})">Не пришёл</button>':'')).join('')||'<p>Нет записей.</p>')+'</details></div>').join('')||'<p>Архив пуст.</p>'));
 }
-function moderatorPanel(users,events){return '<h2>Модератор</h2>'+card('<h3>Проверка игроков</h3>'+[...users.users.map(u=>({...u,type:'user'})),...users.friends.map(u=>({...u,type:'friend'}))].map(u=>'<div class="line">'+esc(u.game_nickname)+' '+esc(u.game_tag)+'<button onclick="act(\'admin/verify\',{id:'+u.id+',type:\''+u.type+'\',status:\'approved\'})">Подтвердить</button></div>').join(''))+partyAdmin(events);}
+function moderatorPanel(users,events){return '<h2>Модератор</h2>'+verificationPanel(users)+partyAdmin(events);}
 
 // ЗАПУСК
 
@@ -2031,25 +1994,25 @@ $('home').innerHTML=empty(e.message)+
 }
 
 
-async function renderAwards(){const d=await api('my-achievements');return '<h2>Награды</h2>'+d.awards.map(a=>card('<div style="opacity:'+(a.earned?1:.5)+'"><h3>'+(uiIcons[a.icon]||uiIcons[{crown:'club',flame:'flame',music:'events',shield:'club',star:'awards',medal:'awards'}[a.icon]]||uiIcons.awards)+' '+esc(a.title)+'</h3><p>'+esc(a.description)+'</p><p>'+ (a.earned?'Получена':'Не получена')+(a.target?' · '+Math.min(a.progress,a.target)+' / '+a.target:'')+'</p></div>')).join('')+'<h2>История посещений</h2>'+ (d.history.map(x=>card(esc(x.title)+' · '+esc(dateText(x.start_at)))).join('')||empty('Пока нет отмеченных посещений'));}
+async function renderAwards(){const d=await api('my-achievements');return '<h2>Награды</h2><p>Получено: '+d.awards.filter(a=>a.earned).length+' из '+d.awards.length+'</p><div class="award-grid">'+d.awards.map(a=>'<details class="award-tile '+(a.earned?'earned':'locked')+'"><summary>'+goldIcon(a.icon)+'<b>'+esc(a.title)+'</b><small>'+(a.earned?'Получена':a.target?Math.min(a.progress||0,a.target)+' / '+a.target:'Не получена')+'</small></summary><p>'+esc(a.description)+'</p></details>').join('')+'</div><details class="card"><summary>История посещений ('+d.history.length+')</summary>'+(d.history.map(x=>'<p>'+esc(x.title)+' · '+esc(dateText(x.start_at))+'</p>').join('')||empty('Пока нет отмеченных посещений'))+'</details>'; }
 let basePlayers=[];
-async function playerBase(){const d=await api('admin/player-base');basePlayers=d.players;return card('<h3>База игроков</h3><input id="baseSearch" placeholder="Ник или тег" oninput="filterBase()"><select id="baseFilter" onchange="filterBase()"><option value="all">Все игроки</option><option value="1">В клубе</option><option value="0">Вне клуба</option></select><div id="baseList">'+baseMarkup(basePlayers)+'</div><div id="baseDetail"></div>')+(me.is_owner?card('<h3>Создать награду</h3><input id="awardTitle" placeholder="Название"><input id="awardDesc" placeholder="Описание"><select id="awardIcon"><option value="trophy">Кубок</option><option value="crown">Корона</option><option value="star">Звезда</option><option value="flame">Огонь</option><option value="medal">Медаль</option><option value="shield">Щит</option></select><button onclick="act(\'admin/award-create\',{title:val(\'awardTitle\'),description:val(\'awardDesc\'),icon:val(\'awardIcon\')})">Создать</button>'):'');}
+async function playerBase(){const d=await api('admin/player-base');basePlayers=d.players;return card('<h3>База игроков</h3><input id="baseSearch" placeholder="Ник или тег" oninput="filterBase()"><select id="baseFilter" onchange="filterBase()"><option value="all">Все игроки</option><option value="1">В клубе</option><option value="0">Вне клуба</option></select><div id="baseList">'+baseMarkup(basePlayers)+'</div><div id="baseDetail"></div>');}
 function baseMarkup(rows){return rows.map(p=>'<button class="secondary" onclick="playerDetail('+basePlayers.indexOf(p)+')">'+esc(p.nickname||p.game_tag)+' · '+esc(p.game_tag||'Тег не заполнен')+' · '+(p.club_member?'В клубе':'Вне клуба')+' · Пати: '+(p.visits||0)+'</button>').join('')||empty('Нет игроков');}
 function filterBase(){const q=val('baseSearch').toLowerCase(),f=val('baseFilter');$('baseList').innerHTML=baseMarkup(basePlayers.filter(p=>(f==='all'||String(p.club_member)===f)&&((p.nickname||'')+' '+p.game_tag).toLowerCase().includes(q)));}
-async function playerDetail(i){try{const p=basePlayers[i];if(!p.game_tag){$('baseDetail').innerHTML=card('<h3>'+esc(p.nickname)+'</h3><p>Игровой тег ещё не заполнен. Награды доступны после привязки игрового профиля.</p>');return;}const d=await api('admin/player-detail',{tag:p.game_tag});$('baseDetail').innerHTML='<h3>'+esc(p.nickname||p.game_tag)+'</h3><p>Тег: '+esc(p.game_tag)+' · '+esc(p.verification_status?statusText(p.verification_status):'Без аккаунта')+' · '+(p.club_member?'В клубе':'Вне клуба')+'</p><p>Посещений: '+d.history.filter(x=>x.attendance==='present').length+' · Неявок: '+d.history.filter(x=>x.attendance==='absent').length+'</p>'+d.history.map(x=>card(esc(x.title)+' · '+esc(dateText(x.start_at))+'<p>'+esc(x.attendance==='present'?'Посетил':x.attendance==='absent'?'Неявка':statusText(x.booking_status))+'</p>'+(['booked','confirmed'].includes(x.booking_status)&&new Date(x.start_at)<=new Date()?'<button onclick="markPlayer('+i+','+x.id+',true)">Пришёл</button><button onclick="markPlayer('+i+','+x.id+',false)">Не пришёл</button>':''))).join('')+'<h3>Награды</h3>'+d.awards.filter(a=>a.earned).map(a=>'<p>'+esc(a.title)+'</p>').join('')+(me.is_owner?d.catalog.map(a=>'<div class="line">'+esc(a.title)+'<button onclick="grantPlayer('+i+','+a.id+',false)">Выдать</button><button onclick="grantPlayer('+i+','+a.id+',true)">Отозвать</button></div>').join(''):'');}catch(e){notify(e.message);}}
+async function playerDetail(i){try{const p=basePlayers[i],el=$('baseDetail');if(!p.game_tag){el.innerHTML=card('<h3>'+esc(p.nickname)+'</h3><p>Игровой тег ещё не заполнен.</p>');return;}const d=await api('admin/player-detail',{tag:p.game_tag});const opened=[...el.querySelectorAll('details[open]')].map(e=>e.dataset.part);const fold=(k,t,body)=>'<details data-part="'+k+'" '+(opened.includes(k)?'open':'')+'><summary>'+t+'</summary>'+body+'</details>';const earned=d.awards.filter(a=>a.earned);el.innerHTML='<h3>'+esc(p.nickname||p.game_tag)+'</h3><p>Тег: '+esc(p.game_tag)+' · '+(p.club_member?'В клубе':'Вне клуба')+'</p><p>Посещений: '+d.history.filter(x=>x.attendance==='present').length+' · Неявок: '+d.history.filter(x=>x.attendance==='absent').length+' · Наград: '+earned.length+'</p>'+fold('history','История записей ('+d.history.length+')',d.history.map(x=>card(esc(x.title)+' · '+esc(dateText(x.start_at))+'<p>'+esc(x.attendance==='present'?'Посетил':x.attendance==='absent'?'Неявка':statusText(x.booking_status))+'</p>'+(['booked','confirmed'].includes(x.booking_status)&&new Date(x.start_at)<=new Date()?'<button onclick="markPlayer('+i+','+x.id+',true)">Пришёл</button><button onclick="markPlayer('+i+','+x.id+',false)">Не пришёл</button>':''))).join('')||'<p>Нет записей</p>')+fold('earned','Полученные награды ('+earned.length+')',earned.map(a=>'<p>'+goldIcon(a.icon)+' '+esc(a.title)+'</p>').join('')||'<p>Нет наград</p>')+(me.is_owner?fold('grant','Выдать или отозвать награду','<select id="playerAward">'+d.catalog.map(a=>'<option value="'+a.id+'">'+esc(a.title)+'</option>').join('')+'</select><button onclick="grantPlayer('+i+',Number(val(\'playerAward\')),false)">Выдать</button><button class="secondary" onclick="grantPlayer('+i+',Number(val(\'playerAward\')),true)">Отозвать</button>'):'');}catch(e){notify(e.message);}}
 async function markPlayer(i,id,present){try{await api('admin/attendance',{id,status:present?'present':'absent'});await playerDetail(i);}catch(e){notify(e.message);}}
 async function grantPlayer(i,id,revoke){try{await api('admin/award-grant',{tag:basePlayers[i].game_tag,award_id:id,revoke});await playerDetail(i);}catch(e){notify(e.message);}}
 
 async function markCamp(campfire_id,user_id,present){try{await api('admin/campfires/attendance',{campfire_id,user_id,present});await campStats(campfire_id);}catch(e){notify(e.message);}}
-async function awardAdmin(){const d=await api('admin/awards');return card('<h3>Управление наградами</h3>'+d.awards.map(a=>'<details><summary>'+esc(a.title)+'</summary>'+field('at'+a.id,'Название',a.title)+field('ad'+a.id,'Описание',a.description)+field('ai'+a.id,'Иконка',a.icon)+'<button onclick="saveAward('+a.id+')">Сохранить</button></details>').join('')+'<details><summary>Выдать нескольким игрокам</summary><select id="bulkAward">'+d.awards.map(a=>'<option value="'+a.id+'">'+esc(a.title)+'</option>').join('')+'</select><textarea id="bulkAwardTags" placeholder="Игровые теги, по одному в строке"></textarea><button onclick="bulkAwards(false)">Выдать</button><button onclick="bulkAwards(true)">Отозвать</button></details>');}
-function saveAward(id){act('admin/award-create',{id,title:val('at'+id),description:val('ad'+id),icon:val('ai'+id)});}
-async function bulkAwards(revoke){try{const award_id=Number(val('bulkAward'));const tags=[...new Set(val('bulkAwardTags').split('\n').map(s=>s.trim()).filter(Boolean))];if(!tags.length)return notify('Укажи теги');for(const tag of tags)await api('admin/award-grant',{tag,award_id,revoke});notify('Готово');}catch(e){notify(e.message);}}
+async function awardAdmin(){awardSelected.clear();const d=await api('admin/awards');return card('<h3>Награды — создание и выдача</h3><details><summary>Создать награду</summary>'+awardFields({id:0})+'</details><details><summary>Выдать / отозвать награду</summary><select id="bulkAward" onchange="loadRecipients()">'+d.awards.map(a=>'<option value="'+a.id+'">'+esc(a.title)+'</option>').join('')+'</select><input id="awardSearch" placeholder="Найти игрока" oninput="filterAwardPlayers()"><div id="awardPlayers">'+awardPlayersMarkup()+'</div><button onclick="bulkAwards(false)">Выдать выбранным</button><button class="secondary" onclick="bulkAwards(true)">Отозвать у выбранных</button><button class="secondary" onclick="refreshAwards()">Пересчитать достижения выбранных</button><button class="secondary" onclick="loadRecipients()">Показать получателей</button><div id="awardRecipients"></div></details><details><summary>Редактировать награды</summary>'+d.awards.map(a=>'<details><summary>'+goldIcon(a.icon)+' '+esc(a.title)+'</summary>'+awardFields(a)+'</details>').join('')+'</details>');}
+async function saveAward(id){const type=val('ar'+id);await act('admin/award-create',{id,title:val('at'+id),description:val('ad'+id),icon:val('ai'+id),rule:{type,target:Number(val('an'+id))}});}
+async function bulkAwards(revoke){if(busy)return;const award_id=Number(val('bulkAward')),tags=[...awardSelected];if(!tags.length)return notify('Выбери игроков');if(!confirm((revoke?'Отозвать':'Выдать')+' награду: '+tags.length+'?'))return;busy=true;let done=0;try{for(const tag of tags){await api('admin/award-grant',{tag,award_id,revoke});done++;}notify('Готово: '+done);awardSelected.clear();filterAwardPlayers();await loadRecipients();}catch(e){notify('Обработано '+done+' из '+tags.length+': '+e.message);}finally{busy=false;}}
 function removeFriend(id){if(confirm('Убрать друга из списка? История сохранится.'))act('friends/remove',{id});}
 function deletePlayer(type,id){if(confirm('Скрыть игрока и сохранить историю?'))act('admin/player-delete',{type,id});}
 async function pollVoters(id){try{const d=await api('admin/poll/voters',{id});$('voters'+id).innerHTML=d.voters.map(x=>'<p>'+esc(x.nickname)+' — '+esc(x.title)+'</p>').join('')||empty('Нет голосов');}catch(e){notify(e.message);}}
 let rosterRows=[];
-async function rosterPanel(){const d=await api('admin/roster');rosterRows=d.roster;return card('<h3>Закрытый клуб — список доступа</h3>'+field('rosterNick','Игровой ник')+field('rosterTag','Игровой тег')+'<button onclick="saveRoster(0)">Добавить в список</button><details><summary>Массовое добавление</summary><p>Одна строка: ник; тег</p><textarea id="rosterBulk" placeholder="Ник; ТЕГ"></textarea><button onclick="bulkRoster()">Добавить список</button></details><input id="rosterSearch" placeholder="Найти по нику или тегу" oninput="filterRoster()"><div id="rosterList">'+rosterMarkup(rosterRows)+'</div>');}
-function rosterMarkup(rows){return rows.map(c=>'<details><summary>'+esc(c.game_nickname)+' · '+esc(c.game_tag)+' · '+(c.active?(c.user_id&&c.verification_status==='approved'?'Доступ открыт':'Ожидает проверки'):'Исключён')+'</summary>'+field('rn'+c.id,'Ник',c.game_nickname)+field('rt'+c.id,'Тег',c.game_tag)+'<button onclick="saveRoster('+c.id+')">Сохранить / вернуть в клуб</button>'+(c.active?'<button class="danger" onclick="removeRoster('+c.id+')">Исключить</button>':'')+'</details>').join('')||empty('Список пуст');}
+async function rosterPanel(){const d=await api('admin/roster');rosterRows=d.roster;return card('<h3>Управление клубом — список доступа</h3>'+field('rosterNick','Игровой ник')+field('rosterTag','Игровой тег')+'<button onclick="saveRoster(0)">Добавить в список</button><details><summary>Массовое добавление</summary><p>Одна строка: ник; тег</p><textarea id="rosterBulk" placeholder="Ник; ТЕГ"></textarea><button onclick="bulkRoster()">Добавить список</button></details><input id="rosterSearch" placeholder="Найти по нику или тегу" oninput="filterRoster()"><div id="rosterList">'+rosterMarkup(rosterRows)+'</div>');}
+function rosterMarkup(rows){return rows.map(c=>'<details><summary>'+esc(c.game_nickname)+' · '+esc(c.game_tag)+' · '+(c.active?(c.user_id&&c.verification_status==='approved'?'Доступ открыт':'Ожидает проверки'):'Исключён')+'</summary>'+field('rn'+c.id,'Ник',c.game_nickname)+field('rt'+c.id,'Тег',c.game_tag)+'<button onclick="saveRoster('+c.id+')">Сохранить / вернуть в клуб</button>'+(c.active&&!(me.is_owner&&Number(c.user_id)===Number(me.id))?'<button class="danger" onclick="removeRoster('+c.id+')">Исключить</button>':'')+'</details>').join('')||empty('Список пуст');}
 function filterRoster(){const q=val('rosterSearch').toLowerCase();$('rosterList').innerHTML=rosterMarkup(rosterRows.filter(c=>(c.game_nickname+' '+c.game_tag).toLowerCase().includes(q)));}
 function saveRoster(id){act('admin/roster/save',{id,nick:val(id?'rn'+id:'rosterNick'),tag:val(id?'rt'+id:'rosterTag')});}
 function bulkRoster(){const entries=val('rosterBulk').split('\n').filter(x=>x.trim()).map(x=>{const [nick,tag]=x.split(';');return {nick,tag};});act('admin/roster/save',{entries});}
@@ -2061,14 +2024,29 @@ function loadGuideCovers(){for(const g of guideList){const el=$('guideCover'+g.i
 function guidePhoto(i){return typeof i.image_data==='string'&&/^[A-Za-z0-9+/]+={0,2}$/.test(i.image_data)?'<img loading="lazy" style="width:100%;border-radius:14px" src="data:image/jpeg;base64,'+i.image_data+'" alt="Фото гайда">':'';}
 async function openGuide(id){try{const d=await api('guides/detail',{id});if(page!=='guides')return;$('guides').innerHTML='<button class="secondary" onclick="show(\'guides\')">Назад к гайдам</button>'+card('<h2>'+esc(d.guide.title)+'</h2>'+d.images.filter(x=>x.is_cover).map(guidePhoto).join('')+'<p style="white-space:pre-wrap">'+esc(d.guide.content)+'</p>'+d.images.filter(x=>!x.is_cover).map(guidePhoto).join('')+'<button onclick="likeGuide('+id+','+(!d.liked)+')">'+(d.liked?'Убрать лайк':'Поставить лайк')+'</button>');}catch(e){notify(e.message);}}
 async function likeGuide(id,liked){try{await api('guides/like',{id,liked});await openGuide(id);}catch(e){notify(e.message);}}
-function guideForm(g={}){const id=g.id||0,k='g'+id;return field(k+'title','Название',g.title)+field(k+'desc','Краткое описание',g.description)+'<label>Категория</label><select id="'+k+'cat"><option value="">Без категории</option>'+guideAdminCategories.map(c=>'<option value="'+c.id+'" '+(c.id===g.category_id?'selected':'')+'>'+esc(c.title)+'</option>').join('')+'</select><label>Текст гайда</label><textarea id="'+k+'text">'+esc(g.content||'')+'</textarea>'+checkField(k+'pub','Опубликовать',g.status==='published')+checkField(k+'club','Только клуб',g.club_only)+checkField(k+'pin','Закрепить',g.is_pinned)+'<button onclick="saveGuide('+id+')">Сохранить</button>'+(id?'<label>Фото (до 8)</label><input id="'+k+'photo" type="file" accept="image/*" multiple>'+checkField(k+'cover','Первое фото — обложка',false)+'<button onclick="uploadGuide('+id+')">Загрузить фото</button><button onclick="manageGuidePhotos('+id+')">Управление фото</button><div id="gphotos'+id+'"></div><button class="danger" onclick="deleteItem(\'guides\','+id+')">Удалить гайд</button>':'<p>После сохранения можно добавить фото.</p>');}
-async function guideAdmin(){const d=await api('admin/guides');guideAdminCategories=d.categories;return card('<h3>Гайды</h3><details><summary>Новый гайд</summary>'+guideForm()+'</details>'+d.guides.map(g=>'<details><summary>'+esc(g.title)+' · '+(g.status==='published'?'Опубликован':'Черновик')+'</summary>'+guideForm(g)+'</details>').join('')+'<details><summary>Категории</summary>'+field('newGuideCat','Название')+'<button onclick="act(\'admin/guide-categories/save\',{title:val(\'newGuideCat\')})">Добавить</button>'+d.categories.map(c=>field('gc'+c.id,'Категория',c.title)+'<button onclick="act(\'admin/guide-categories/save\',{id:'+c.id+',title:val(\'gc'+c.id+'\')})">Сохранить</button><button class="danger" onclick="deleteItem(\'guide-categories\','+c.id+')">Удалить</button>').join('')+'</details>');}
-function saveGuide(id){const k='g'+id;act('admin/guides/save',{id,title:val(k+'title'),description:val(k+'desc'),content:val(k+'text'),category_id:val(k+'cat'),published:$(k+'pub').checked,club_only:$(k+'club').checked,pinned:$(k+'pin').checked});}
+function guideForm(g={}){const id=g.id||0,k='g'+id;return field(k+'title','Название',g.title)+field(k+'desc','Краткое описание',g.description)+'<label>Категория</label><select id="'+k+'cat"><option value="">Без категории</option>'+guideAdminCategories.map(c=>'<option value="'+c.id+'" '+(c.id===g.category_id?'selected':'')+'>'+esc(c.title)+'</option>').join('')+'</select><label>Текст гайда</label><textarea id="'+k+'text">'+esc(g.content||'')+'</textarea><label>Фото (до 8)</label><input id="'+k+'photo" type="file" accept="image/*" multiple>'+checkField(k+'cover','Первое фото — обложка',!id)+checkField(k+'pub','Опубликовать',g.status==='published')+checkField(k+'club','Только клуб',g.club_only)+checkField(k+'pin','Закрепить',g.is_pinned)+'<button class="secondary" onclick="previewGuide('+id+')">Предпросмотр</button><div id="'+k+'preview"></div><button onclick="saveGuide('+id+')">Сохранить</button>'+(id?'<button class="secondary" onclick="manageGuidePhotos('+id+')">Управление фото</button><div id="gphotos'+id+'"></div><button class="danger" onclick="deleteItem(\'guides\','+id+')">Удалить гайд</button>':'');}
+async function guideAdmin(){const d=await api('admin/guides');guideAdminCategories=d.categories;return card('<h3>Гайды</h3><details><summary>Новый гайд</summary>'+guideForm()+'</details>'+d.guides.map(g=>'<details><summary>'+esc(g.title)+' · '+(g.status==='published'?'Опубликован':'Черновик')+'</summary>'+guideForm(g)+'</details>').join('')+'<details><summary>Категории</summary>'+field('newGuideCat','Название')+'<button onclick="act(\'admin/guide-categories/save\',{title:val(\'newGuideCat\')})">Добавить</button>'+d.categories.map(c=>'<details><summary>'+esc(c.title)+'</summary>'+field('gc'+c.id,'Категория',c.title)+'<button onclick="act(\'admin/guide-categories/save\',{id:'+c.id+',title:val(\'gc'+c.id+'\')})">Сохранить</button><button class="danger" onclick="deleteItem(\'guide-categories\','+c.id+')">Удалить</button></details>').join('')+'</details>');}
+async function saveGuide(id){if(busy)return;const k='g'+id,files=Array.from($(k+'photo').files),cover=$(k+'cover').checked,published=$(k+'pub').checked,data={id,title:val(k+'title'),description:val(k+'desc'),content:val(k+'text'),category_id:val(k+'cat'),published,club_only:$(k+'club').checked,pinned:$(k+'pin').checked};if(files.length>8)return notify('Максимум 8 фото');busy=true;let savedId=id;try{const images=[];for(const f of files)images.push(await jpeg64(f));const r=await api('admin/guides/save',{...data,published:files.length?false:published});savedId=r.id;for(let i=0;i<images.length;i++)await api('admin/guides/image',{id:savedId,data:images[i],cover:cover&&i===0});if(files.length&&published)await api('admin/guides/save',{...data,id:savedId});notify('Гайд сохранён');await show('admin',false);}catch(e){notify(e.message+(savedId?' · Гайд сохранён, проверь черновик и фото.':''));if(savedId)await show('admin',false);}finally{busy=false;}}
 async function jpeg64(file){const url=URL.createObjectURL(file);try{const im=new Image();im.src=url;await im.decode();const canvas=document.createElement('canvas'),s=Math.min(1,1000/Math.max(im.width,im.height));canvas.width=Math.max(1,Math.round(im.width*s));canvas.height=Math.max(1,Math.round(im.height*s));canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height);for(const q of [.8,.6,.4,.25]){const data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data.length<=500000)return data;}throw Error('Фото слишком большое');}finally{URL.revokeObjectURL(url);}}
 async function uploadGuide(id){try{const files=Array.from($('g'+id+'photo').files),cover=$('g'+id+'cover').checked;if(!files.length)return notify('Выбери фото');for(let i=0;i<files.length;i++)await api('admin/guides/image',{id,data:await jpeg64(files[i]),cover:cover&&i===0});notify('Фото загружены');await manageGuidePhotos(id);}catch(e){notify(e.message);}}
-async function manageGuidePhotos(id){try{const d=await api('guides/detail',{id});$('gphotos'+id).innerHTML=d.images.map(i=>guidePhoto(i)+'<button class="danger" onclick="deleteGuidePhoto('+id+','+i.id+')">Удалить фото</button>').join('')||empty('Нет фото');}catch(e){notify(e.message);}}
+async function manageGuidePhotos(id){try{const d=await api('guides/detail',{id});$('gphotos'+id).innerHTML=d.images.map(i=>guidePhoto(i)+(i.is_cover?'<p>Обложка</p>':'<button class="secondary" onclick="setGuideCover('+id+','+i.id+')">Сделать обложкой</button>')+'<button class="danger" onclick="deleteGuidePhoto('+id+','+i.id+')">Удалить фото</button>').join('')||empty('Нет фото');}catch(e){notify(e.message);}}
 async function deleteGuidePhoto(id,img){if(!confirm('Удалить фото?'))return;try{await api('admin/guides/image-delete',{id:img});await manageGuidePhotos(id);}catch(e){notify(e.message);}}
 
+function moscowInput(value){return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?$/.test(value)?value+'+03:00':'';}
+const awardIconMap={trophy:'awards',crown:'club',star:'awards',flame:'flame',medal:'awards',shield:'club',award:'awards',footprints:'records',music:'events','heart-handshake':'club',gem:'awards',heart:'awards',gift:'events',sparkles:'awards','calendar-check':'events'};
+function goldIcon(key){const shapes={trophy:'<path d="M8 3h8v6a4 4 0 0 1-8 0zM8 5H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4M12 13v5m-4 3h8m-7-3h6"/>',medal:'<circle cx="12" cy="15" r="5"/><path d="m7 3 5 7 5-7M9 15h6m-3-3v6"/>',footprints:'<ellipse cx="8" cy="7" rx="3" ry="5"/><ellipse cx="16" cy="17" rx="3" ry="5"/>',shield:'<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM9 12l2 2 4-4"/>',award:'<circle cx="12" cy="9" r="6"/><path d="m8 14-2 7 6-3 6 3-2-7"/>',gem:'<path d="m3 8 4-5h10l4 5-9 13zM3 8h18M7 3l5 18 5-18"/>','heart-handshake':'<path d="M12 21 3 12C-2 5 7 0 12 7c5-7 14-2 9 5zM8 12l4 4 4-4"/>',music:'<path d="M9 18V5l11-2v13M9 8l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/>'};const svg=shapes[key]?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">'+shapes[key]+'</svg>':uiIcons[key]||uiIcons[awardIconMap[key]]||uiIcons.home;return '<span class="gold-mini">'+svg+'</span>'; }
+const awardIconNames={trophy:'Кубок',crown:'Корона',star:'Звезда',flame:'Огонь',medal:'Медаль',shield:'Щит',award:'Орден',footprints:'Шаги',music:'Музыка','heart-handshake':'Поддержка',gem:'Кристалл',gift:'Подарок'};
+function awardFields(a){const id=a.id||0,r=a.rule||{type:'manual',target:1};return field('at'+id,'Название',a.title)+field('ad'+id,'Описание',a.description)+'<label>Иконка</label><input type="hidden" id="ai'+id+'" value="'+esc(a.icon||'trophy')+'"><div class="icon-picker" id="picker'+id+'">'+Object.entries(awardIconNames).map(([k,t])=>'<button type="button" class="'+((a.icon||'trophy')===k?'selected':'secondary')+'" onclick="pickAwardIcon('+id+',\''+k+'\',this)">'+goldIcon(k)+'<small>'+t+'</small></button>').join('')+'</div><label>Тип выдачи</label><select id="ar'+id+'" onchange="awardRuleVisibility('+id+')">'+Object.entries({manual:'Вручную',party:'Посещения пати',camp:'Посещения костров',months:'Месяцы в клубе',rating:'Первое место за месяц'}).map(([k,t])=>'<option value="'+k+'" '+(r.type===k?'selected':'')+'>'+t+'</option>').join('')+'</select><div id="ruleTarget'+id+'" '+(['manual','rating'].includes(r.type)?'hidden':'')+'><label>Необходимое количество</label><input id="an'+id+'" type="number" min="1" max="10000" value="'+(r.target||1)+'"></div><button onclick="saveAward('+id+')">'+(id?'Сохранить':'Создать')+'</button>';}
+function pickAwardIcon(id,k,el){$('ai'+id).value=k;for(const b of $('picker'+id).querySelectorAll('button'))b.className=b===el?'selected':'secondary';}
+function awardRuleVisibility(id){$('ruleTarget'+id).hidden=['manual','rating'].includes(val('ar'+id));}
+const awardSelected=new Set();
+function awardPlayersMarkup(q=''){return basePlayers.filter(p=>p.game_tag&&((p.nickname||'')+' '+p.game_tag).toLowerCase().includes(q)).map(p=>'<label class="check award-player"><input type="checkbox" '+(awardSelected.has(p.game_tag)?'checked':'')+' onchange="toggleAwardPlayer('+basePlayers.indexOf(p)+',this.checked)">'+esc(p.nickname||p.game_tag)+' · '+esc(p.game_tag)+' · '+(p.club_member?'В клубе':'Вне клуба')+'</label>').join('')||'<p>Нет игроков</p>';}
+function toggleAwardPlayer(i,checked){const tag=basePlayers[i].game_tag;if(checked)awardSelected.add(tag);else awardSelected.delete(tag);}
+function filterAwardPlayers(){$('awardPlayers').innerHTML=awardPlayersMarkup(val('awardSearch').toLowerCase());}
+async function refreshAwards(){if(busy)return;const tags=[...awardSelected];if(!tags.length)return notify('Выбери игроков');busy=true;let done=0;try{for(const tag of tags){await api('admin/award-refresh',{tag});done++;}notify('Проверено игроков: '+done);await loadRecipients();}catch(e){notify('Проверено '+done+' из '+tags.length+': '+e.message);}finally{busy=false;}}
+async function loadRecipients(){try{const d=await api('admin/award-recipients',{award_id:Number(val('bulkAward'))});$('awardRecipients').innerHTML='<p>Получателей: '+d.recipients.length+'</p>'+d.recipients.map(p=>'<p>'+esc(p.nickname)+' · '+esc(p.game_tag)+' · '+esc(dateText(p.granted_at?(/Z$/.test(p.granted_at)?p.granted_at:p.granted_at.replace(' ','T')+'Z'):''))+'</p>').join('');}catch(e){notify(e.message);}}
+async function setGuideCover(id,img){try{await api('admin/guides/image-cover',{id:img});await manageGuidePhotos(id);}catch(e){notify(e.message);}}
+async function previewGuide(id){const k='g'+id,el=$(k+'preview');el.innerHTML='<h3>'+esc(val(k+'title'))+'</h3><p>'+esc(val(k+'desc'))+'</p><p style="white-space:pre-wrap">'+esc(val(k+'text'))+'</p>';try{for(const f of Array.from($(k+'photo').files).slice(0,8)){el.insertAdjacentHTML('beforeend',guidePhoto({image_data:await jpeg64(f)}));}}catch(e){notify(e.message);}}
 start();
 
 </script>
