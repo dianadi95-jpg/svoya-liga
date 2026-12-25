@@ -459,6 +459,9 @@ body:not([data-page="home"]) .gold-mini svg{display:block;width:100%;height:100%
 #events .event-cover,#records .event-cover{max-height:140px;object-fit:cover}
 
 #events .party-compact p,#records .party-compact p{margin:6px 0;font-size:14px}#events .party-compact h3,#records .party-compact h3{margin:8px 0}#events .party-compact button,#records .party-compact button{margin-top:12px}#club .card details summary{color:#f5ce83}body:not([data-page="home"]) section.active>.card{box-shadow:inset 0 0 12px #ec60a311,0 0 8px #e971b31c}#admin .compact-detail summary{font-size:14px;overflow-wrap:anywhere}#admin .award-player{overflow-wrap:anywhere}#admin [hidden]{display:none!important}
+
+/* Browser login only; existing page styles untouched. */
+body[data-page="login"] main{padding-top:24px;padding-bottom:32px}.web-login{max-width:440px;margin:0 auto}.web-login .card{padding:22px}.web-login h2{text-align:center}.web-login a{display:block;text-align:center;margin-top:12px}.web-login #webAuthError{color:#ffd2dd;margin:8px 0}.web-login input[readonly]{font-family:monospace;font-size:14px}
 </style>
 
 </head>
@@ -504,6 +507,8 @@ body:not([data-page="home"]) .gold-mini svg{display:block;width:100%;height:100%
 <script>
 
 const tg = window.Telegram?.WebApp;
+const telegramMode=!!tg?.initData;
+let verificationPhoto=false;
 
 let me = null;
 
@@ -574,6 +579,7 @@ async function api(path,data={}){
 let response;try{response=await fetch('/api/'+path,{
 
 method:'POST',
+credentials:'same-origin',
 
 headers:{'Content-Type':'application/json'},
 
@@ -834,7 +840,7 @@ return html;
 
 // ПРОФИЛЬ
 
-function verificationInfo(status){
+function verificationInfo(status,self=false){
 
 if(status==='approved'){
 
@@ -842,6 +848,8 @@ return '<p class="green">✓ Проверка пройдена. Повторно
 
 }
 
+if(!telegramMode && self)return '<p>Отправь скриншот счёта рубинов прямо здесь. Администрация проверит игровой ник и тег. Не загружай личные данные или пароли.</p>'+(verificationPhoto?'<p class="green">Скриншот отправлен на проверку.</p>':'')+'<input type="file" id="verifyPhoto" accept="image/*"><button class="secondary" onclick="sendVerificationPhoto()">Отправить скриншот</button>';
+if(!telegramMode)return '<p>Для проверки друга попроси его зарегистрироваться и отправить скриншот или свяжись с администратором в игре (Диаверт).</p>';
 return '<p>Для первичной верификации отправь скриншот рубинов администратору, указав игровой ник и тег.</p>'+
 
 '<button class="secondary" onclick="contactAdmin()">💎 Отправить скриншот</button>';
@@ -850,7 +858,7 @@ return '<p>Для первичной верификации отправь ск�
 
 function contactAdmin(){
 
-tg.openTelegramLink('https://t.me/Diawert');
+if(telegramMode && tg.openTelegramLink)tg.openTelegramLink('https://t.me/Diawert');else alert('Свяжись с Диаверт в игре Sunday City. Для проверки своего профиля загрузи скриншот в разделе Профиль.');
 
 }
 
@@ -859,7 +867,7 @@ async function renderProfile(){
 const d=await api('profile');
 
 me=d.user;
-
+verificationPhoto=!!d.verification_photo;
 friends=d.friends;
 
 let html='<h2>Мой профиль</h2>';
@@ -868,9 +876,7 @@ html+=card(
 
 statusBadge(me.verification_status)+
 
-'<p>Telegram: '+esc(me.telegram_username?
-
-'@'+me.telegram_username:me.first_name)+'</p>'+
+(me.browser_only?'<p>Вход через браузер</p>':'<p>Telegram: '+esc(me.telegram_username?'@'+me.telegram_username:me.first_name)+'</p>')+
 
 '<label>Игровой ник</label>'+
 
@@ -882,11 +888,14 @@ statusBadge(me.verification_status)+
 
 '<button onclick="saveProfile()">Сохранить профиль</button>'+
 
-verificationInfo(me.verification_status)
+verificationInfo(me.verification_status,true)
 
 );
 
 html+=card('<button onclick="show(\'awards\')">Мои награды и история посещений</button>');
+if(!telegramMode)html+=card('<button class="secondary" onclick="browserLogout()">Выйти из аккаунта</button>');
+else if(!me.web_login)html+=card('<details><summary>Вход без Telegram</summary><p>Подключи доступ через браузер к этому же аккаунту: история, награды и клуб сохранятся.</p><input id="enableEmail" type="email" autocomplete="email" placeholder="Email для входа"><button onclick="enableBrowser()">Подключить вход</button><div id="enableResult"></div></details>');
+else html+=card('<p>Вход через браузер подключён.</p>');
 html+='<h2>Мои друзья</h2>'+
 
 '<p class="muted">Добавляй друзей, чтобы записывать их на пати. Каждый игрок проходит проверку один раз.</p>';
@@ -1675,7 +1684,7 @@ notify('Общие правила восстановлены');
 
 }
 
-function playerAdmin(p){const name=esc(p.game_nickname||p.first_name||'Без ника'),role=p.is_owner?'Владелец':p.type==='friend'?'Добавленный друг':({admin:'Администратор',moderator:'Модератор'}[p.role]||'Игрок');const btn=(status,label,cls='secondary')=>'<button class="'+cls+'" onclick="verifyPlayer(\''+p.type+'\','+p.id+',\''+status+'\')">'+label+'</button>';return '<details class="compact-detail"><summary>'+name+' · '+esc(p.game_tag||'Без тега')+' · '+role+'</summary><p>Telegram: '+esc(p.telegram_username?'@'+p.telegram_username:'Не указан')+'</p>'+statusBadge(p.verification_status)+(p.is_owner?'':(p.verification_status==='pending'?btn('approved','Одобрить')+btn('rejected','Отклонить','danger'):btn('pending','Вернуть на проверку'))+((p.type==='friend'||me.is_owner)?'<button class="danger" onclick="deletePlayer(\''+p.type+'\','+p.id+')">Удалить игрока</button>':''))+'</details>';}
+function playerAdmin(p){const name=esc(p.game_nickname||p.first_name||'Без ника'),role=p.is_owner?'Владелец':p.type==='friend'?'Добавленный друг':({admin:'Администратор',moderator:'Модератор'}[p.role]||'Игрок');const btn=(status,label,cls='secondary')=>'<button class="'+cls+'" onclick="verifyPlayer(\''+p.type+'\','+p.id+',\''+status+'\')">'+label+'</button>';return '<details class="compact-detail"><summary>'+name+' · '+esc(p.game_tag||'Без тега')+' · '+role+'</summary>'+(p.browser_only?'<p>Вход через браузер</p>':'<p>Telegram: '+esc(p.telegram_username?'@'+p.telegram_username:'Не указан')+'</p>')+(p.has_verification_photo?'<button class="secondary" onclick="viewVerificationPhoto('+p.id+')">Посмотреть скриншот</button><div id="verificationEvidence'+p.id+'"></div>':'')+statusBadge(p.verification_status)+(p.is_owner?'':(p.verification_status==='pending'?btn('approved','Одобрить')+btn('rejected','Отклонить','danger'):btn('pending','Вернуть на проверку'))+((p.type==='friend'||me.is_owner)?'<button class="danger" onclick="deletePlayer(\''+p.type+'\','+p.id+')">Удалить игрока</button>':''))+'</details>';}
 let verifyRows=[];
 function verificationPanel(users){verifyRows=[...users.users.map(u=>({...u,type:'user'})),...users.friends.map(u=>({...u,type:'friend'}))];return card('<h3>Верификация игроков</h3><input id="verifySearch" placeholder="Поиск по нику или тегу" oninput="filterVerify()"><div id="verifyList">'+verifyMarkup(verifyRows)+'</div>');}
 function verifyMarkup(rows){return [['pending','Ожидают проверки'],['approved','Верифицированные'],['rejected','Отклонённые']].map(([k,t])=>{const list=rows.filter(p=>p.verification_status===k);return '<details '+(k==='pending'?'open':'')+'><summary>'+t+' ('+list.length+')</summary>'+(list.map(playerAdmin).join('')||'<p>Нет игроков</p>')+'</details>';}).join('');}
@@ -1855,7 +1864,7 @@ async function eventTab(mode){eventMode=mode;const target=page;const v=++viewVer
 async function renderNews(){const d=await api('home');return '<h2>События</h2><button onclick="show(\'polls\')">Активные голосования</button>'+ (d.news.length?d.news.map(n=>card('<h3>'+esc(n.title)+'</h3><p>'+esc(n.content)+'</p>')).join(''):empty('Пока нет новостей.'));}
 async function renderSchedule(){const d=await api('parties');return '<h2>Расписание</h2>'+ (d.parties.filter(p=>new Date(p.start_at)>new Date()&&p.status!=='cancelled').map(p=>card('<h3>'+esc(p.title)+'</h3><p>'+esc(dateText(p.start_at))+'</p><button onclick="show(\'events\')">К пати</button>')).join('')||empty('Нет ближайших мероприятий.'));}
 async function renderGuides(){const d=await api('guides');guideList=d.guides;return '<h2>Гайды</h2><input id="guideSearch" placeholder="Поиск" oninput="filterGuides()"><select id="guideCategory" onchange="filterGuides()"><option value="">Все категории</option>'+d.categories.map(c=>'<option value="'+c.id+'">'+esc(c.title)+'</option>').join('')+'</select><div id="guideList">'+guideMarkup(guideList)+'</div>'; }
-async function renderMore(){return '<h2>Ещё</h2>'+[['members','Игроки'],['notifications','Уведомления']].map(([k,t])=>card('<button onclick="show(\''+k+'\')">'+t+'</button>')).join('')+card('<h3>Помощь</h3><button onclick="contactAdmin()">Связаться с администрацией</button>')+'<small class="ui-version">Интерфейс v5.1</small>';}
+async function renderMore(){return '<h2>Ещё</h2>'+[['members','Игроки'],['notifications','Уведомления']].map(([k,t])=>card('<button onclick="show(\''+k+'\')">'+t+'</button>')).join('')+card('<h3>Помощь</h3><button onclick="contactAdmin()">Связаться с администрацией</button>')+'<small class="ui-version">Интерфейс v5.2</small>';}
 async function renderChats(){const d=await api('chats');return '<h2>Чаты</h2>'+ (d.chats.map(c=>card('<h3>'+esc(c.icon||'')+' '+esc(c.title)+'</h3><p>'+esc(c.description)+'</p>'+(/^https:\/\/t\.me\//.test(c.link)?'<a href="'+esc(c.link)+'">Открыть в Telegram</a>':''))).join('')||empty('Чаты пока не добавлены.'));}
 function field(id,label,value='',type='text'){return '<label>'+esc(label)+'</label><input type="'+type+'" id="'+id+'" value="'+esc(value)+'">';}
 function checkField(id,label,value){return '<label class="check"><input type="checkbox" id="'+id+'" '+(value?'checked':'')+'>'+esc(label)+'</label>';}
@@ -1953,44 +1962,23 @@ function moderatorPanel(users,events){return '<h2>Модератор</h2>'+verif
 
 // ЗАПУСК
 
+function authScreen(mode='login',message=''){
+  document.body.dataset.page='login';document.querySelector('nav').style.display='none';document.querySelectorAll('main section').forEach(s=>s.classList.toggle('active',s.id==='home'));
+  const reg=mode==='register',rec=mode==='recover';
+  $('home').innerHTML='<div class="web-login">'+card('<h2>Своя лига</h2><p>Sunday City · Вход без Telegram</p>'+(message?'<p>'+esc(message)+'</p>':'')+'<form id="webAuthForm"><label>Email для входа</label><input id="webEmail" type="email" autocomplete="username" maxlength="254" required placeholder="name@example.com">'+(reg?'<label>Игровой ник</label><input id="webNick" maxlength="80" required><label>Игровой тег</label><input id="webTag" maxlength="80" required><p class="muted">Пароль и код восстановления создаются автоматически. Email служит логином; письма не отправляются.</p>':'<label>'+(rec?'Код восстановления':'Пароль')+'</label><input id="webSecret" type="password" autocomplete="'+(rec?'off':'current-password')+'" required maxlength="64">')+'<button type="submit">'+(reg?'Создать аккаунт':rec?'Восстановить вход':'Войти')+'</button></form><div id="webAuthError" role="alert"></div><button class="secondary" onclick="authScreen(\''+(reg||rec?'login':'register')+'\')">'+(reg||rec?'Уже есть аккаунт':'Регистрация')+'</button>'+(!reg&&!rec?'<button class="secondary" onclick="authScreen(\'recover\')">Забыла пароль</button>':'')+'<a href="https://t.me/SvoyaLigaSundayBot?startapp">Войти через Telegram</a>')+'</div>';
+  $('webAuthForm').addEventListener('submit',e=>{e.preventDefault();submitWebAuth(mode);});
+}
+function credentialMarkup(d,finish=false){return '<h3>Сохрани данные для входа</h3><p>Они показываются один раз. Не отправляй их другим людям, даже администрации.</p><label>Email</label><input readonly value="'+esc(d.email)+'"><label>Пароль</label><input readonly id="newWebPassword" autocomplete="off" value="'+esc(d.password)+'"><button class="secondary" onclick="copyCredential(\'newWebPassword\')">Скопировать пароль</button><label>Код восстановления</label><input readonly id="newWebRecovery" autocomplete="off" value="'+esc(d.recovery_code)+'"><button class="secondary" onclick="copyCredential(\'newWebRecovery\')">Скопировать код восстановления</button><p class="muted">Код восстановления замены пароля работает без email-писем. Если потеряешь оба секрета, автоматическое восстановление невозможно.</p>'+(finish?'<button onclick="start()">Я сохранила данные · Войти</button>':'<button onclick="show(\'profile\')">Я сохранила данные</button>');}
+async function copyCredential(id){try{await navigator.clipboard.writeText(val(id));notify('Скопировано');}catch(e){$(id).focus();$(id).select();notify('Выдели и скопируй вручную');}}
+async function submitWebAuth(mode){if(busy)return;busy=true;const el=$('webAuthError');el.textContent='Загрузка…';try{const data={email:val('webEmail')};if(mode==='register'){data.game_nickname=val('webNick');data.game_tag=val('webTag');}else if(mode==='recover')data.recovery_code=val('webSecret').trim();else data.password=val('webSecret').trim();const d=await api('web/'+mode,data);if(d.password){$('home').innerHTML='<div class="web-login">'+card(credentialMarkup(d,true))+'</div>';}else await start();}catch(e){el.textContent=e.message;}finally{busy=false;}}
+async function enableBrowser(){if(busy)return;busy=true;try{const d=await api('web/enable',{email:val('enableEmail')});$('enableResult').innerHTML=credentialMarkup(d);$('enableEmail').disabled=true;}catch(e){notify(e.message);}finally{busy=false;}}
+async function browserLogout(){try{await api('web/logout');me=null;friends=[];for(const s of document.querySelectorAll('main section'))s.innerHTML='';authScreen();}catch(e){notify(e.message);}}
+async function sendVerificationPhoto(){if(busy)return;const file=$('verifyPhoto')?.files?.[0];if(!file)return notify('Выбери скриншот');busy=true;try{await api('web/verification-photo',{data:await jpeg64(file)});notify('Скриншот отправлен');await show('profile',false);}catch(e){notify(e.message);}finally{busy=false;}}
+async function viewVerificationPhoto(id){try{const d=await api('admin/verification-photo',{id});const box=$('verificationEvidence'+id);if(box)box.innerHTML=guidePhoto(d.photo);}catch(e){notify(e.message);}}
 async function start(){
-
-if(!tg || !tg.initData){
-
-$('home').innerHTML=card(
-
-'<h3>Открой приложение через Telegram</h3>'+
-
-'<p>Для входа воспользуйся нашим ботом.</p>'+
-
-'<a href="https://t.me/SvoyaLigaSundayBot">Открыть бота</a>'
-
-);
-
-return;
-
-}
-
-tg.ready();
-
-tg.expand();
-
-try{
-
-const d=await api('auth');
-
-me=d.user;
-
-await show('home');
-
-}catch(e){
-
-$('home').innerHTML=empty(e.message)+
-
-'<button onclick="start()">Повторить вход</button>';
-
-}
-
+  if(telegramMode){tg.ready();tg.expand();}
+  try{const d=await api('auth');me=d.user;document.querySelector('nav').style.display='';await show('home');}
+  catch(e){if(!telegramMode)authScreen('login',e.message==='Войдите в приложение'?'':e.message);else $('home').innerHTML=empty(e.message)+'<button onclick="start()">Повторить вход</button>';}
 }
 
 
