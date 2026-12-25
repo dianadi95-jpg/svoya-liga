@@ -134,7 +134,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "5.2"
+          version: "5.2.3"
         });
       }
 
@@ -219,6 +219,17 @@ export default {
 
 
       const log = (action, details) => run("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,action,JSON.stringify(details));
+      // A verified, unblocked account can claim an unbound roster entry only when nick and tag match.
+      const syncRoster = async (id) => {
+        const u=await first(`SELECT u.id,u.game_tag,u.game_nickname,u.verification_status FROM users u WHERE u.id=? AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id)`,id);
+        if(!u||!u.game_tag||u.verification_status!=='approved')return;
+        await run('UPDATE club_roster SET user_id=NULL WHERE user_id=? AND active=0 AND game_tag!=? COLLATE NOCASE',u.id,u.game_tag);
+        const c=await first('SELECT game_nickname FROM club_roster WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL',u.game_tag);
+        if(c && clean(c.game_nickname,80).toLocaleLowerCase('ru')===clean(u.game_nickname,80).toLocaleLowerCase('ru'))await run(`UPDATE club_roster SET user_id=? WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL AND NOT EXISTS(SELECT 1 FROM club_roster WHERE user_id=?)`,u.id,u.game_tag,u.id);
+        const allowed=String(u.id)===String(ownerSetting?.value)||!!await first('SELECT 1 FROM club_roster WHERE active=1 AND user_id=? AND game_tag=? COLLATE NOCASE',u.id,u.game_tag);
+        await run('UPDATE users SET club_member=? WHERE id=? AND club_member!=?',allowed?1:0,u.id,allowed?1:0);
+      };
+
       const historyFor = tag => all(`SELECT b.id,b.status AS booking_status,p.title,p.start_at,a.status AS attendance FROM bookings b JOIN parties p ON p.id=b.party_id LEFT JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE ORDER BY p.start_at DESC`,tag);
       const ruleFor = a => {
         if(a.rule_json){try{return JSON.parse(a.rule_json)}catch{}}
@@ -240,7 +251,14 @@ export default {
         return result;
       };
       if(path==='/api/my-achievements') { const tag=me.verification_status==='approved'?me.game_tag:null; return ok({awards:await awardsFor(tag),history:tag?(await historyFor(tag)).filter(x=>x.attendance==='present'):[]}); }
-      if(path==='/api/admin/player-base') {const players=await all(`WITH tags AS (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) SELECT t.game_tag,COALESCE(u.game_nickname,(SELECT f.game_nickname FROM friends f WHERE f.game_tag=t.game_tag COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=f.id) ORDER BY f.id DESC LIMIT 1),(SELECT b.game_nickname FROM bookings b WHERE b.game_tag=t.game_tag COLLATE NOCASE ORDER BY b.id DESC LIMIT 1),(SELECT c.game_nickname FROM club_roster c WHERE c.game_tag=t.game_tag COLLATE NOCASE)) AS nickname,u.id AS user_id,u.created_at,u.verification_status,(SELECT COUNT(DISTINCT b.party_id) FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=t.game_tag COLLATE NOCASE AND a.status='present') AS visits,CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS club_member FROM tags t LEFT JOIN users u ON u.game_tag=t.game_tag COLLATE NOCASE WHERE trim(t.game_tag)<>'' AND (u.id IS NULL OR NOT EXISTS (SELECT 1 FROM hidden_players hp WHERE hp.kind='user' AND hp.player_id=u.id)) AND (u.id IS NOT NULL OR EXISTS (SELECT 1 FROM bookings b WHERE b.game_tag=t.game_tag COLLATE NOCASE) OR EXISTS (SELECT 1 FROM club_roster c WHERE c.game_tag=t.game_tag COLLATE NOCASE AND c.active=1) OR EXISTS (SELECT 1 FROM friends f WHERE f.game_tag=t.game_tag COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM hidden_players hp WHERE hp.kind='friend' AND hp.player_id=f.id))) GROUP BY t.game_tag COLLATE NOCASE ORDER BY nickname`);const untagged=await all(`SELECT id AS user_id,COALESCE(game_nickname,first_name,telegram_username,'Игрок') AS nickname,NULL AS game_tag,created_at,verification_status,0 AS visits,0 AS club_member FROM users WHERE (game_tag IS NULL OR trim(game_tag)='') AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=users.id)`);return ok({players:[...players,...untagged]});}
+      if(path==='/api/admin/player-base') {const players=await all(`WITH tags AS (SELECT game_tag FROM users UNION SELECT game_tag FROM friends WHERE NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=friends.id) UNION SELECT game_tag FROM club_roster WHERE active=1) SELECT t.game_tag,COALESCE(u.game_nickname,(SELECT f.game_nickname FROM friends f WHERE f.game_tag=t.game_tag COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='friend' AND h.player_id=f.id) ORDER BY f.id DESC LIMIT 1),(SELECT b.game_nickname FROM bookings b WHERE b.game_tag=t.game_tag COLLATE NOCASE ORDER BY b.id DESC LIMIT 1),(SELECT c.game_nickname FROM club_roster c WHERE c.game_tag=t.game_tag COLLATE NOCASE)) AS nickname,u.id AS user_id,u.created_at,u.verification_status,(SELECT COUNT(DISTINCT b.party_id) FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=t.game_tag COLLATE NOCASE AND a.status='present') AS visits,CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS club_member FROM tags t LEFT JOIN users u ON u.game_tag=t.game_tag COLLATE NOCASE WHERE trim(t.game_tag)<>'' AND (u.id IS NULL OR NOT EXISTS (SELECT 1 FROM hidden_players hp WHERE hp.kind='user' AND hp.player_id=u.id)) AND (u.id IS NOT NULL OR (NOT EXISTS (SELECT 1 FROM settings s WHERE s.key='archived_player_tag:'||upper(t.game_tag)) AND (EXISTS (SELECT 1 FROM club_roster c WHERE c.game_tag=t.game_tag COLLATE NOCASE AND c.active=1) OR (EXISTS (SELECT 1 FROM friends f WHERE f.game_tag=t.game_tag COLLATE NOCASE AND NOT EXISTS (SELECT 1 FROM hidden_players hp WHERE hp.kind='friend' AND hp.player_id=f.id)) AND NOT EXISTS (SELECT 1 FROM bookings b JOIN users old ON old.id=b.user_id WHERE b.game_tag=t.game_tag COLLATE NOCASE AND b.friend_id IS NULL AND CAST(old.telegram_id AS TEXT) LIKE 'deleted:%'))))) GROUP BY t.game_tag COLLATE NOCASE ORDER BY nickname`);const untagged=await all(`SELECT id AS user_id,COALESCE(game_nickname,first_name,telegram_username,'Игрок') AS nickname,NULL AS game_tag,created_at,verification_status,0 AS visits,0 AS club_member FROM users WHERE (game_tag IS NULL OR trim(game_tag)='') AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=users.id)`);return ok({players:[...players,...untagged]});}
+      if(path==='/api/admin/player-hide-tag'){
+        if(!owner)return fail('Нет доступа',403);
+        const tag=clean(body.tag,200).toUpperCase();if(!tag||body.confirm!==true)return fail('Подтвердите скрытие из базы');
+        if(await first('SELECT 1 FROM users WHERE game_tag=? COLLATE NOCASE',tag))return fail('У игрока есть аккаунт. Управляйте им в разделе верификации.');
+        if(await first('SELECT 1 FROM club_roster WHERE game_tag=? COLLATE NOCASE AND active=1',tag))return fail('Сначала исключите игрока из клуба');
+        await db.batch([stmt('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)','archived_player_tag:'+tag,'1'),stmt('INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)',me.id,'player-hide-tag',JSON.stringify({tag}))]);return ok({});
+      }
       if(path==='/api/admin/player-detail'){const tag=clean(body.tag,200);return ok({history:await historyFor(tag),awards:await awardsFor(tag),catalog:await catalog()});}
       if(path==='/api/admin/attendance'){if(!['present','absent'].includes(body.status))return fail('Неверный статус');const b=await first(`SELECT b.id,b.game_tag FROM bookings b JOIN parties p ON p.id=b.party_id WHERE b.id=? AND b.status IN ('booked','confirmed') AND julianday(p.start_at)<=julianday('now') AND p.status!='cancelled'`,Number(body.id));if(!b)return fail('Нельзя отметить эту запись');await run(`INSERT INTO party_attendance(booking_id,status,marked_by) VALUES(?,?,?) ON CONFLICT(booking_id) DO UPDATE SET status=excluded.status,marked_by=excluded.marked_by,marked_at=CURRENT_TIMESTAMP`,b.id,body.status,me.id);await awardsFor(b.game_tag);await log("attendance",{id:b.id,status:body.status});return ok({});}
       if(path==='/api/admin/award-grant'){if(!owner)return fail('Нет доступа',403);const tag=clean(body.tag,200),id=Number(body.award_id);if(!tag||!await first(`SELECT 1 FROM (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) WHERE game_tag=? COLLATE NOCASE`,tag)||!await first('SELECT id FROM awards WHERE id=? AND active=1',id))return fail('Неверная награда');if(body.revoke===true){await db.batch([stmt('DELETE FROM player_awards WHERE game_tag=? AND award_id=?',tag,id),stmt('INSERT OR IGNORE INTO award_revocations(game_tag,award_id) VALUES(?,?)',tag,id)]);}else{await db.batch([stmt('DELETE FROM award_revocations WHERE game_tag=? AND award_id=?',tag,id),stmt('INSERT OR IGNORE INTO player_awards(game_tag,award_id,granted_by) VALUES(?,?,?)',tag,id,me.id)]);}await log("award-grant",{tag,id,revoke:body.revoke===true});return ok({});}
@@ -255,27 +273,47 @@ export default {
         if(rule)await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value','award_rule:'+id,JSON.stringify(rule));return ok({id});
       }
 
-      if(path==='/api/admin/roster') return ok({roster:await all('SELECT c.*,u.verification_status FROM club_roster c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.active DESC,c.game_nickname')});
+      if(path==='/api/admin/roster') return ok({roster:await all(`SELECT c.*,CASE WHEN EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=c.user_id) THEN 'blocked' ELSE u.verification_status END AS verification_status FROM club_roster c LEFT JOIN users u ON u.id=c.user_id ORDER BY c.active DESC,c.game_nickname`)});
       if(path==='/api/admin/roster/save') {
         const entries=Array.isArray(body.entries)?body.entries:[body];
         if(!entries.length||entries.length>50)return fail('От 1 до 50 игроков за раз');
         const cleanEntries=entries.map(e=>({nick:clean(e.nick,80),tag:clean(e.tag,80).toUpperCase()}));
         if(cleanEntries.some(e=>!e.nick||!e.tag))return fail('Укажите ник и тег');
-        if(body.id){const old=await first('SELECT * FROM club_roster WHERE id=?',Number(body.id));if(!old)return fail('Игрок не найден');if(old.user_id && old.game_tag.toUpperCase()!==cleanEntries[0].tag)return fail('Для смены тега сначала исключите запись и добавьте новую');if(old.game_tag.toUpperCase()!==cleanEntries[0].tag){if(await first('SELECT 1 FROM club_roster WHERE game_tag=? COLLATE NOCASE',cleanEntries[0].tag))return fail('Тег уже есть');await run('UPDATE club_roster SET game_tag=?,game_nickname=? WHERE id=?',cleanEntries[0].tag,cleanEntries[0].nick,old.id);return ok({});}}
+        if(body.id){const old=await first('SELECT * FROM club_roster WHERE id=?',Number(body.id));if(!old)return fail('Игрок не найден');if(old.user_id && old.game_tag.toUpperCase()!==cleanEntries[0].tag)return fail('Для смены тега сначала исключите запись и добавьте новую');if(old.game_tag.toUpperCase()!==cleanEntries[0].tag){if(await first('SELECT 1 FROM club_roster WHERE game_tag=? COLLATE NOCASE',cleanEntries[0].tag))return fail('Тег уже есть');await run('UPDATE club_roster SET game_tag=?,game_nickname=? WHERE id=?',cleanEntries[0].tag,cleanEntries[0].nick,old.id);const u=await first('SELECT id FROM users WHERE game_tag=? COLLATE NOCASE',cleanEntries[0].tag);if(u)await syncRoster(u.id);return ok({});}}
         for(const e of cleanEntries) await run(`INSERT INTO club_roster(game_nickname,game_tag) VALUES(?,?) ON CONFLICT(game_tag) DO UPDATE SET game_nickname=excluded.game_nickname,created_at=CASE WHEN active=0 THEN CURRENT_TIMESTAMP ELSE created_at END,active=1`,e.nick,e.tag);
+        for(const e of cleanEntries){await run('DELETE FROM settings WHERE key=?','archived_player_tag:'+e.tag);const u=await first('SELECT id FROM users WHERE game_tag=? COLLATE NOCASE',e.tag);if(u)await syncRoster(u.id);}
         await log('club-member',{count:entries.length});return ok({});
       }
       if(path==='/api/admin/roster/remove') {const c=await first('SELECT * FROM club_roster WHERE id=?',Number(body.id));if(!c||String(c.user_id)===String(ownerSetting?.value))return fail('Нельзя исключить владельца');if(c.user_id)await awardsFor(c.game_tag);await db.batch([stmt('UPDATE club_roster SET active=0 WHERE id=?',c.id),stmt('UPDATE users SET club_member=0 WHERE id=?',c.user_id)]);await log('club-member',{id:c.user_id});return ok({});}
-      if(path==='/api/admin/player-delete'||path==='/api/friends/remove'){
-        const kind=path==='/api/friends/remove'?'friend':body.type;
+      if(path==='/api/admin/player-unblock'){
+        if(!owner)return fail('Нет доступа',403);
+        const id=Number(body.id),x=await first('SELECT * FROM users WHERE id=?',id);
+        if(!x||String(x.telegram_id).startsWith('deleted:')||String(id)===String(ownerSetting?.value))return fail('Аккаунт не найден',404);
+        if(!await first("SELECT 1 FROM hidden_players WHERE kind='user' AND player_id=?",id))return fail('Игрок не заблокирован');
+        await db.batch([stmt("DELETE FROM hidden_players WHERE kind='user' AND player_id=?",id),stmt('INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)',me.id,'player-unblock',JSON.stringify({id}))]);
+        return ok({});
+      }
+      if(['/api/admin/player-delete','/api/admin/player-block','/api/admin/account-delete','/api/friends/remove'].includes(path)){
+        const reset=path==='/api/admin/account-delete',block=path==='/api/admin/player-block';
+        const kind=path==='/api/friends/remove'?'friend':(reset||block?'user':body.type);
         if(!['friend','user'].includes(kind))return fail('Неверный тип');
         const id=Number(body.id),table=kind==='friend'?'friends':'users';const x=await first(`SELECT * FROM ${table} WHERE id=?`,id);
-        if(!x||(path==='/api/friends/remove'&&x.user_id!==me.id))return fail('Игрок не найден',404);
+        if(!x||(path==='/api/friends/remove'&&x.user_id!==me.id)||(kind==='user'&&String(x.telegram_id).startsWith('deleted:')))return fail('Игрок не найден',404);
         if(kind==='user'&&(!owner||String(id)===String(ownerSetting?.value)))return fail('Нет доступа',403);
-        const future=await first(`SELECT 1 FROM bookings b JOIN parties p ON p.id=b.party_id WHERE ${kind==='friend'?'b.friend_id':'b.user_id'}=? AND b.status!='cancelled' AND p.status NOT IN ('completed','cancelled') AND julianday(p.start_at)>julianday('now')`,id);if(future)return fail('Сначала отмените будущие записи игрока');
-        await run('INSERT OR IGNORE INTO hidden_players(kind,player_id) VALUES(?,?)',kind,id);if(path.startsWith('/api/admin/'))await log('player-delete',{id,kind});
-        if(kind==='user'){await db.batch([stmt("UPDATE users SET club_member=0,role='user' WHERE id=?",id),stmt('UPDATE club_roster SET active=0 WHERE user_id=?',id),stmt('DELETE FROM web_sessions WHERE user_id=?',id),stmt('DELETE FROM web_verification_photos WHERE user_id=?',id)]);}
-        return ok({});
+        if(reset&&body.confirm!==true)return fail('Подтвердите удаление регистрации');
+        const future=kind==='friend'?await first(`SELECT 1 FROM bookings b JOIN parties p ON p.id=b.party_id WHERE b.friend_id=? AND b.status!='cancelled' AND p.status NOT IN ('completed','cancelled') AND julianday(p.start_at)>julianday('now')`,id):await first(`SELECT 1 FROM bookings b JOIN parties p ON p.id=b.party_id WHERE (b.user_id=? OR b.game_tag=? COLLATE NOCASE) AND b.status!='cancelled' AND p.status NOT IN ('completed','cancelled') AND julianday(p.start_at)>julianday('now')`,id,x.game_tag);
+        if(future)return fail('Сначала отмените будущие записи игрока');
+        const ops=[stmt('INSERT OR IGNORE INTO hidden_players(kind,player_id) VALUES(?,?)',kind,id)];
+        if(kind==='user'){
+          ops.push(stmt("UPDATE users SET club_member=0,role='user' WHERE id=?",id),stmt('UPDATE club_roster SET active=0 WHERE user_id=?',id),stmt('DELETE FROM web_sessions WHERE user_id=?',id),stmt('DELETE FROM web_verification_photos WHERE user_id=?',id));
+          if(reset){
+            if(x.game_tag)ops.push(stmt('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)','archived_player_tag:'+x.game_tag.toUpperCase(),'1'),stmt('UPDATE club_roster SET active=0,user_id=NULL WHERE game_tag=? COLLATE NOCASE',x.game_tag));
+            // Retain foreign-key references for historical activity, but release all login identifiers.
+            ops.push(stmt('DELETE FROM web_accounts WHERE user_id=?',id),stmt('UPDATE club_roster SET user_id=NULL WHERE user_id=?',id),stmt("UPDATE users SET telegram_id=?,telegram_username=NULL,game_tag=NULL,verification_status='pending',avatar_url=NULL WHERE id=?",'deleted:'+id+':'+webSecret(),id),stmt("INSERT OR IGNORE INTO hidden_players(kind,player_id) SELECT 'friend',id FROM friends WHERE user_id=?",id));
+          }
+        }
+        if(path.startsWith('/api/admin/'))ops.push(stmt('INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)',me.id,reset?'account-delete':kind==='user'?'player-block':'player-delete',JSON.stringify({id,kind})));
+        await db.batch(ops);return ok({});
       }
       if(path==='/api/admin/poll/delete'){const id=Number(body.id);await db.batch([stmt('DELETE FROM poll_votes WHERE poll_id=?',id),stmt('DELETE FROM poll_options WHERE poll_id=?',id),stmt('DELETE FROM poll_settings WHERE poll_id=?',id),stmt('DELETE FROM polls WHERE id=?',id)]);await log('poll/delete',{id});return ok({});}
       if(path==='/api/admin/poll/voters'){const id=Number(body.id);if(!await first('SELECT 1 FROM poll_settings WHERE poll_id=? AND anonymous=0',id))return fail('Анонимное голосование',403);return ok({voters:await all(`SELECT o.title,COALESCE(u.game_nickname,u.first_name) AS nickname FROM poll_votes v JOIN poll_options o ON o.id=v.option_id JOIN users u ON u.id=v.user_id WHERE v.poll_id=?`,id)});}
@@ -847,6 +885,7 @@ export default {
           users: await all(`
             SELECT u.*, CASE WHEN CAST(u.telegram_id AS TEXT) LIKE 'web:%' THEN 1 ELSE 0 END AS browser_only, EXISTS(SELECT 1 FROM web_verification_photos vp WHERE vp.user_id=u.id AND vp.game_tag=u.game_tag COLLATE NOCASE AND vp.game_nickname=u.game_nickname) AS has_verification_photo, CASE WHEN u.id = ? THEN 1 ELSE 0 END AS is_owner, CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS roster_member FROM users u WHERE NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id) ORDER BY id DESC
           `, Number(ownerSetting?.value || 0)),
+          blocked: owner ? await all(`SELECT u.id,u.game_nickname,u.game_tag,u.first_name,u.telegram_username,CASE WHEN CAST(u.telegram_id AS TEXT) LIKE 'web:%' THEN 1 ELSE 0 END AS browser_only FROM users u JOIN hidden_players h ON h.kind='user' AND h.player_id=u.id WHERE CAST(u.telegram_id AS TEXT) NOT LIKE 'deleted:%' AND u.id<>? ORDER BY u.id DESC`,Number(ownerSetting?.value||0)) : [],
           friends: await all(`
             SELECT f.*, u.telegram_username
             FROM friends f
@@ -872,6 +911,7 @@ export default {
         );
 
         if (!player) return fail("Игрок не найден");
+        if(await first('SELECT 1 FROM hidden_players WHERE kind=? AND player_id=?',table==='users'?'user':'friend',player.id))return fail('Сначала восстановите доступ игрока',403);
         if(table==="users" && String(player.id)===String(ownerSetting?.value) && status!=="approved")return fail("Верификация владельца защищена",403);
         if(table==="users" && (String(player.id)===String(ownerSetting?.value)||["admin","moderator"].includes(player.role)) && !owner)return fail("Нет доступа",403);
 
@@ -898,7 +938,8 @@ export default {
                : "Статус проверки: " + status)
         ]);
 
-        if(table==='users' && status==='approved')await run('DELETE FROM web_verification_photos WHERE user_id=?',player.id);
+        if(table==='users' && status==='approved'){await run('DELETE FROM web_verification_photos WHERE user_id=?',player.id);await syncRoster(player.id);}
+        else if(table==='users')await run('UPDATE users SET club_member=0 WHERE id=?',player.id);
         await log('verify', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
