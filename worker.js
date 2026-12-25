@@ -134,7 +134,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "6.3"
+          version: "6.4"
         });
       }
 
@@ -389,7 +389,7 @@ export default {
       }
       if(path==='/api/profile/avatar') {
         if(!me.profile_ready)return fail('Сначала заполни профиль',403);
-        const avatar=Number(body.avatar_id);if(!Number.isInteger(avatar)||avatar<1||avatar>28)return fail('Выберите аватарку из коллекции');
+        const avatar=Number(body.avatar_id);if(!Number.isInteger(avatar)||avatar<1||avatar>33)return fail('Выберите аватарку из коллекции');
         await run('UPDATE users SET avatar_url=? WHERE id=?','league:'+avatar,me.id);return ok({avatar_url:'league:'+avatar});
       }
       if(path === "/api/chats") return ok({chats:await all(`SELECT c.*,CASE WHEN c.link='' THEN (SELECT COUNT(*) FROM community_messages m WHERE m.chat_id=c.id AND m.deleted=0 AND m.user_id<>? AND m.id>COALESCE((SELECT last_id FROM community_reads r WHERE r.chat_id=c.id AND r.user_id=?),0)) ELSE 0 END AS unread FROM chats c WHERE c.is_visible=1 AND (c.club_only=0 OR ?=1) ORDER BY c.sort_order,c.id`,me.id,me.id,clubAccess?1:0)});
