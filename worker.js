@@ -134,7 +134,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "5.2.3"
+          version: "6.1"
         });
       }
 
@@ -177,8 +177,9 @@ export default {
       if (me.verification_status === 'approved' && me.game_tag) {
         await run('UPDATE club_roster SET user_id=NULL WHERE user_id=? AND active=0 AND game_tag!=? COLLATE NOCASE',me.id,me.game_tag);
         const candidate=await first('SELECT game_nickname FROM club_roster WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL',me.game_tag);
-        if(candidate && clean(candidate.game_nickname,80).toLocaleLowerCase('ru')===clean(me.game_nickname,80).toLocaleLowerCase('ru'))await run(`UPDATE club_roster SET user_id=? WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL AND NOT EXISTS (SELECT 1 FROM club_roster WHERE user_id=?)`,me.id,me.game_tag,me.id);
+        if(candidate)await run(`UPDATE club_roster SET user_id=? WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL AND NOT EXISTS (SELECT 1 FROM club_roster WHERE user_id=?)`,me.id,me.game_tag,me.id);
       }
+      me.profile_ready = !!(me.game_tag && me.game_nickname && me.verification_status!=='rejected');
       const clubAccess = owner || (me.verification_status === 'approved' && !!await first(`SELECT id FROM club_roster WHERE active=1 AND user_id=? AND game_tag=? COLLATE NOCASE`,me.id,me.game_tag));
       me.club_member = clubAccess ? 1 : 0;
       if(!owner) await run('UPDATE users SET club_member=? WHERE id=? AND club_member!=?',me.club_member,me.id,me.club_member);
@@ -190,6 +191,7 @@ export default {
       const fail = (error, status = 400) =>
         json({ success: false, error }, status);
 
+      if(path.startsWith('/api/mafia/'))return await mafiaApi(path,body,me,admin,db,ok,fail);
       if(path==='/api/web/enable'){
         if(!tg)return fail('Подключение входа доступно только из Telegram',403);
         if(!me.game_tag || !me.game_nickname)return fail('Сначала заполните игровой профиль');
@@ -213,19 +215,19 @@ export default {
         if(!photo)return fail('Скриншот не найден',404);return ok({photo});
       }
 
-      if (path.startsWith("/api/admin/") && !admin && !(moderator && ["/api/admin/users","/api/admin/verify","/api/admin/rules","/api/admin/party/create","/api/admin/party/status","/api/admin/party/edit","/api/admin/booking/cancel","/api/admin/attendance"].includes(path))) {
+      if (path.startsWith("/api/admin/") && !admin && !(moderator && ["/api/admin/users","/api/admin/verify","/api/admin/rules","/api/admin/party/create","/api/admin/party/status","/api/admin/party/edit","/api/admin/booking/cancel"].includes(path))) {
         return fail("Нет доступа", 403);
       }
 
 
       const log = (action, details) => run("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,action,JSON.stringify(details));
-      // A verified, unblocked account can claim an unbound roster entry only when nick and tag match.
+      // An identity-verified, unblocked account can claim its matching unbound roster tag.
       const syncRoster = async (id) => {
         const u=await first(`SELECT u.id,u.game_tag,u.game_nickname,u.verification_status FROM users u WHERE u.id=? AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id)`,id);
         if(!u||!u.game_tag||u.verification_status!=='approved')return;
         await run('UPDATE club_roster SET user_id=NULL WHERE user_id=? AND active=0 AND game_tag!=? COLLATE NOCASE',u.id,u.game_tag);
         const c=await first('SELECT game_nickname FROM club_roster WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL',u.game_tag);
-        if(c && clean(c.game_nickname,80).toLocaleLowerCase('ru')===clean(u.game_nickname,80).toLocaleLowerCase('ru'))await run(`UPDATE club_roster SET user_id=? WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL AND NOT EXISTS(SELECT 1 FROM club_roster WHERE user_id=?)`,u.id,u.game_tag,u.id);
+        if(c)await run(`UPDATE club_roster SET user_id=? WHERE game_tag=? COLLATE NOCASE AND active=1 AND user_id IS NULL AND NOT EXISTS(SELECT 1 FROM club_roster WHERE user_id=?)`,u.id,u.game_tag,u.id);
         const allowed=String(u.id)===String(ownerSetting?.value)||!!await first('SELECT 1 FROM club_roster WHERE active=1 AND user_id=? AND game_tag=? COLLATE NOCASE',u.id,u.game_tag);
         await run('UPDATE users SET club_member=? WHERE id=? AND club_member!=?',allowed?1:0,u.id,allowed?1:0);
       };
@@ -233,6 +235,7 @@ export default {
       const historyFor = tag => all(`SELECT b.id,b.status AS booking_status,p.title,p.start_at,a.status AS attendance FROM bookings b JOIN parties p ON p.id=b.party_id LEFT JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE ORDER BY p.start_at DESC`,tag);
       const ruleFor = a => {
         if(a.rule_json){try{return JSON.parse(a.rule_json)}catch{}}
+        const mr={mafia_first_win:{type:'mafia_wins',target:1},mafia_godfather:{type:'mafia_mafia',target:10},mafia_detective:{type:'mafia_detective',target:10},mafia_doctor:{type:'mafia_saves',target:10},mafia_streak:{type:'mafia_streak',target:5},mafia_legend:{type:'mafia_games',target:100}}[a.code];if(mr)return mr;
         return a.party_threshold?{type:'party',target:a.party_threshold}:a.code==='camp10'?{type:'camp',target:10}:a.code==='month1'?{type:'rating',target:1}:a.code==='club6'?{type:'months',target:6}:{type:'manual',target:0};
       };
       const catalog = async () => (await all(`SELECT a.*,s.value AS rule_json FROM awards a LEFT JOIN settings s ON s.key='award_rule:'||a.id WHERE a.active=1 ORDER BY a.id`)).map(a=>({...a,rule:ruleFor(a)}));
@@ -246,7 +249,8 @@ export default {
         let months=0;if(tenure){const t=new Date(tenure.created_at.replace(' ','T')+(tenure.created_at.endsWith('Z')?'':'Z'));const now=new Date();months=Math.max(0,(now.getUTCFullYear()-t.getUTCFullYear())*12+now.getUTCMonth()-t.getUTCMonth()-(now.getUTCDate()<t.getUTCDate()?1:0));}
         const grants=tag?await all('SELECT award_id,granted_at FROM player_awards WHERE game_tag=? COLLATE NOCASE',tag):[];
         const revoked=new Set(tag?(await all('SELECT award_id FROM award_revocations WHERE game_tag=? COLLATE NOCASE',tag)).map(x=>x.award_id):[]);
-        const result=rows.map(a=>{const r=a.rule,g=grants.find(x=>x.award_id===a.id),progress=({party:partyCount,camp:campCount,rating:Number(monthWin),months})[r.type]??null;return {...a,earned:Number(!revoked.has(a.id)&&!!(g||(tag&&r.type!=='manual'&&progress>=r.target))),progress,target:r.type==='manual'?null:r.target,granted_at:g?.granted_at||null};});
+        const ms=rows.some(a=>a.rule.type.startsWith('mafia_'))?await mafiaStats(db,u?tag:null):{};
+        const result=rows.map(a=>{const r=a.rule,g=grants.find(x=>x.award_id===a.id),progress=({party:partyCount,camp:campCount,rating:Number(monthWin),months,mafia_wins:ms.wins,mafia_mafia:ms.mafia,mafia_detective:ms.detective,mafia_saves:ms.saves,mafia_streak:ms.streak,mafia_games:ms.games})[r.type]??null;return {...a,earned:Number(!revoked.has(a.id)&&!!(g||(tag&&r.type!=='manual'&&progress>=r.target))),progress,target:r.type==='manual'?null:r.target,granted_at:g?.granted_at||null};});
         if(tag){const earned=result.filter(a=>a.earned&&!grants.some(g=>g.award_id===a.id));if(earned.length)await db.batch(earned.map(a=>stmt('INSERT OR IGNORE INTO player_awards(game_tag,award_id) VALUES(?,?)',tag,a.id)));}
         return result;
       };
@@ -260,7 +264,7 @@ export default {
         await db.batch([stmt('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)','archived_player_tag:'+tag,'1'),stmt('INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)',me.id,'player-hide-tag',JSON.stringify({tag}))]);return ok({});
       }
       if(path==='/api/admin/player-detail'){const tag=clean(body.tag,200);return ok({history:await historyFor(tag),awards:await awardsFor(tag),catalog:await catalog()});}
-      if(path==='/api/admin/attendance'){if(!['present','absent'].includes(body.status))return fail('Неверный статус');const b=await first(`SELECT b.id,b.game_tag FROM bookings b JOIN parties p ON p.id=b.party_id WHERE b.id=? AND b.status IN ('booked','confirmed') AND julianday(p.start_at)<=julianday('now') AND p.status!='cancelled'`,Number(body.id));if(!b)return fail('Нельзя отметить эту запись');await run(`INSERT INTO party_attendance(booking_id,status,marked_by) VALUES(?,?,?) ON CONFLICT(booking_id) DO UPDATE SET status=excluded.status,marked_by=excluded.marked_by,marked_at=CURRENT_TIMESTAMP`,b.id,body.status,me.id);await awardsFor(b.game_tag);await log("attendance",{id:b.id,status:body.status});return ok({});}
+      if(path==='/api/admin/attendance'){if(!admin)return fail('Нет доступа',403);if(!['present','absent'].includes(body.status))return fail('Неверный статус');const b=await first(`SELECT b.id,b.game_tag FROM bookings b JOIN parties p ON p.id=b.party_id WHERE b.id=? AND b.status IN ('booked','confirmed') AND julianday(p.start_at)<=julianday('now') AND p.status!='cancelled'`,Number(body.id));if(!b)return fail('Нельзя отметить эту запись');await run(`INSERT INTO party_attendance(booking_id,status,marked_by) VALUES(?,?,?) ON CONFLICT(booking_id) DO UPDATE SET status=excluded.status,marked_by=excluded.marked_by,marked_at=CURRENT_TIMESTAMP`,b.id,body.status,me.id);await awardsFor(b.game_tag);await log("attendance",{id:b.id,status:body.status});return ok({});}
       if(path==='/api/admin/award-grant'){if(!owner)return fail('Нет доступа',403);const tag=clean(body.tag,200),id=Number(body.award_id);if(!tag||!await first(`SELECT 1 FROM (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) WHERE game_tag=? COLLATE NOCASE`,tag)||!await first('SELECT id FROM awards WHERE id=? AND active=1',id))return fail('Неверная награда');if(body.revoke===true){await db.batch([stmt('DELETE FROM player_awards WHERE game_tag=? AND award_id=?',tag,id),stmt('INSERT OR IGNORE INTO award_revocations(game_tag,award_id) VALUES(?,?)',tag,id)]);}else{await db.batch([stmt('DELETE FROM award_revocations WHERE game_tag=? AND award_id=?',tag,id),stmt('INSERT OR IGNORE INTO player_awards(game_tag,award_id,granted_by) VALUES(?,?,?)',tag,id,me.id)]);}await log("award-grant",{tag,id,revoke:body.revoke===true});return ok({});}
       if(path==='/api/admin/awards'){if(!owner)return fail('Нет доступа',403);return ok({awards:await catalog()});}
       if(path==='/api/admin/award-refresh'){if(!owner)return fail('Нет доступа',403);const tag=clean(body.tag,200);if(!tag||!await first(`SELECT 1 FROM (SELECT game_tag FROM users UNION SELECT game_tag FROM friends UNION SELECT game_tag FROM bookings UNION SELECT game_tag FROM club_roster) WHERE game_tag=? COLLATE NOCASE`,tag))return fail('Игрок не найден');await awardsFor(tag);return ok({});}
@@ -268,7 +272,7 @@ export default {
       if(path==='/api/admin/award-create'){
         if(!owner)return fail('Нет доступа',403);const title=clean(body.title,100),description=clean(body.description,500);if(!title||!description)return fail('Заполните название и описание');
         const icon=clean(body.icon,40)||'trophy';let id=Number(body.id)||0;let rule=null;
-        if(body.rule){const type=body.rule.type,target=type==='rating'?1:Number(body.rule.target);if(!['manual','party','camp','months','rating'].includes(type)||(type!=='manual'&&(!Number.isInteger(target)||target<1||target>10000)))return fail('Неверное условие награды');rule={type,target:type==='manual'?0:target};}
+        if(body.rule){const type=body.rule.type,target=type==='rating'?1:Number(body.rule.target);if(!['manual','party','camp','months','rating','mafia_wins','mafia_mafia','mafia_detective','mafia_saves','mafia_streak','mafia_games'].includes(type)||(type!=='manual'&&(!Number.isInteger(target)||target<1||target>10000)))return fail('Неверное условие награды');rule={type,target:type==='manual'?0:target};}
         if(id){if(!await first('SELECT id FROM awards WHERE id=?',id))return fail('Награда не найдена');await run('UPDATE awards SET title=?,description=?,icon=? WHERE id=?',title,description,icon,id);}else{const r=await run('INSERT INTO awards(title,description,icon) VALUES(?,?,?)',title,description,icon);id=r.meta.last_row_id;}
         if(rule)await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value','award_rule:'+id,JSON.stringify(rule));return ok({id});
       }
@@ -571,7 +575,7 @@ export default {
 
         const bookings = await all(`
           SELECT b.id, b.party_id, b.game_nickname,
-            b.status, b.confirmed_at, (SELECT a.status FROM party_attendance a WHERE a.booking_id=b.id) AS attendance,
+            b.status, b.confirmed_at, CASE WHEN (b.user_id=? OR ?=1) AND EXISTS(SELECT 1 FROM booking_ruby_photos rp WHERE rp.booking_id=b.id AND rp.booking_created_at=b.created_at) THEN 1 ELSE 0 END AS ruby_photo, (SELECT a.status FROM party_attendance a WHERE a.booking_id=b.id) AS attendance,
             CASE WHEN b.user_id = ?
               THEN 1 ELSE 0 END AS mine,
             CASE WHEN b.user_id = ?
@@ -580,7 +584,7 @@ export default {
           FROM bookings b
           WHERE b.status != 'cancelled'
           ORDER BY b.created_at, b.id
-        `, me.id, me.id);
+        `, me.id, admin && body.admin===true?1:0, me.id, me.id);
 
         const blockedPlayers = await all(`
           SELECT DISTINCT
@@ -619,8 +623,8 @@ export default {
           return fail("Необходимо принять правила");
         }
 
-        if (me.verification_status !== "approved") {
-          return fail("Сначала пройдите верификацию");
+        if (!me.profile_ready) {
+          return fail("Заполните игровой профиль. Если проверка отклонена, обратитесь к администрации.");
         }
 
         const party = await first(`
@@ -645,8 +649,7 @@ export default {
           `, friendId, me.id);
         }
 
-        if (!player ||
-            player.verification_status !== "approved") {
+        if (!player || (friendId && player.verification_status !== "approved")) {
           return fail("Игрок не прошёл верификацию");
         }
 
@@ -665,6 +668,7 @@ export default {
           return fail("Этот игрок уже записан на пати");
         }
 
+        await run(`DELETE FROM booking_ruby_photos WHERE booking_id IN (SELECT id FROM bookings WHERE party_id=? AND game_tag=? COLLATE NOCASE AND status='cancelled')`,partyId,player.game_tag);
         const result = await run(`
           INSERT INTO bookings (
             party_id, user_id, friend_id,
@@ -727,8 +731,10 @@ export default {
         `, Number(body.booking_id), me.id, path.startsWith("/api/admin/")?1:0);
 
         if (!booking) return fail("Запись не найдена");
+        if(!path.startsWith('/api/admin/') && !await first("SELECT 1 FROM parties WHERE id=? AND status IN ('open','closed') AND julianday(start_at)>julianday('now')",booking.party_id))return fail('Мероприятие уже завершилось');
 
         await db.batch([
+          stmt('DELETE FROM booking_ruby_photos WHERE booking_id=?',booking.id),
           stmt(`
             UPDATE bookings SET status = 'cancelled'
             WHERE id = ? AND user_id = ?
@@ -760,31 +766,46 @@ export default {
         return ok({});
       }
 
-      if (path === "/api/parties/confirm") {
-        const result = await run(`
-          UPDATE bookings SET
-            status = 'confirmed',
-            confirmed_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND user_id = ?
-            AND status = 'booked'
-            AND EXISTS (
-              SELECT 1 FROM parties p
-              WHERE p.id = bookings.party_id
-                AND p.status = 'open'
-                AND julianday(p.start_at) > julianday('now')
-                AND p.rules_version = bookings.rules_version
-            )
-            AND (
-              confirmation_deadline IS NULL OR
-              julianday(confirmation_deadline) >= julianday('now')
-            )
-        `, Number(body.booking_id), me.id);
-
-        if (!result.meta.changes) {
-          return fail("Подтверждение недоступно");
-        }
-
+      // Ruby screenshots are private to the submitting account and administrators.
+      if(path==='/api/parties/ruby-photo') {
+        const id=Number(body.booking_id),data=body.data;
+        if(!Number.isSafeInteger(id)||id<1||typeof data!=='string'||data.length>500000||!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(data))return fail('Выберите скриншот JPEG');
+        const r=await run(`INSERT INTO booking_ruby_photos(booking_id,booking_created_at,image_data)
+          SELECT b.id,b.created_at,? FROM bookings b JOIN parties p ON p.id=b.party_id
+          WHERE b.id=? AND b.user_id=? AND b.status IN ('booked','reserve') AND p.reward>0 AND p.status IN ('open','closed') AND julianday(p.start_at)>julianday('now')
+          ON CONFLICT(booking_id) DO UPDATE SET booking_created_at=excluded.booking_created_at,image_data=excluded.image_data,updated_at=CURRENT_TIMESTAMP`,data,id,me.id);
+        if(!r.meta.changes)return fail('Загрузка недоступна для этой записи');
         return ok({});
+      }
+      if(path==='/api/admin/booking/ruby-photo') {
+        if(!admin)return fail('Нет доступа',403);
+        const photo=await first(`SELECT rp.image_data,rp.updated_at FROM booking_ruby_photos rp JOIN bookings b ON b.id=rp.booking_id WHERE b.id=? AND b.status!='cancelled' AND rp.booking_created_at=b.created_at`,Number(body.booking_id));
+        if(!photo)return fail('Скриншот не найден',404);
+        return ok({photo});
+      }
+      if(path==='/api/admin/booking/reject-photo') {
+        if(!admin)return fail('Нет доступа',403);
+        const id=Number(body.booking_id),b=await first(`SELECT b.* FROM bookings b JOIN parties p ON p.id=b.party_id WHERE b.id=? AND b.status IN ('booked','reserve') AND p.reward>0 AND julianday(p.start_at)>julianday('now')`,id);
+        if(!b)return fail('Запись недоступна');
+        const reason=clean(body.reason,300)||'Загрузите новый скриншот рубинов.';
+        await db.batch([stmt('DELETE FROM booking_ruby_photos WHERE booking_id=?',id),stmt('INSERT INTO notifications(user_id,title,message) VALUES(?,?,?)',b.user_id,'Скриншот рубинов отклонён',reason)]);
+        await log('booking/reject-photo',{id});return ok({});
+      }
+      if (path === "/api/parties/confirm" || path === '/api/admin/booking/confirm') {
+        if(!admin)return fail('Подтвердить запись может только администратор',403);
+        const id=Number(body.booking_id);
+        const result = await run(`
+          UPDATE bookings SET status='confirmed',confirmed_at=CURRENT_TIMESTAMP
+          WHERE id=? AND status='booked' AND EXISTS (
+            SELECT 1 FROM parties p WHERE p.id=bookings.party_id
+            AND p.status IN ('open','closed') AND julianday(p.start_at)>julianday('now')
+            AND p.rules_version=bookings.rules_version AND (COALESCE(p.reward,0)=0 OR EXISTS(
+              SELECT 1 FROM booking_ruby_photos rp WHERE rp.booking_id=bookings.id AND rp.booking_created_at=bookings.created_at))
+          )`,id);
+        if(!result.meta.changes)return fail('Запись недоступна или отсутствует скриншот рубинов');
+        const b=await first('SELECT user_id,game_nickname FROM bookings WHERE id=?',id);
+        await run('INSERT INTO notifications(user_id,title,message) VALUES(?,?,?)',b.user_id,'Запись на пати подтверждена',b.game_nickname+': запись одобрена администрацией.');
+        await log('booking/confirm',{id});return ok({});
       }
 
       // ОПРОСЫ
@@ -1142,3 +1163,24 @@ export default {
     }
   }
 };
+
+const mafiaRoles={civil:'Мирный житель',mafia:'Мафия',don:'Дон',detective:'Комиссар',doctor:'Доктор',maniac:'Маньяк'};
+const mafiaTeam=r=>['mafia','don'].includes(r)?'mafia':r==='maniac'?'maniac':'town';
+function mafiaRandom(n){const a=new Uint32Array(1),limit=Math.floor(4294967296/n)*n;do{crypto.getRandomValues(a)}while(a[0]>=limit);return a[0]%n;}
+function mafiaCode(){return Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');}
+function mafiaCounts(n){const m=n<=7?1:n<=9?2:n<=14?3:n<=17?4:5,d=n>=10?1:0,k=n>=12?1:0;return {civil:n-m-2-k,mafia:m-d,don:d,detective:1,doctor:1,maniac:k};}
+function mafiaRules(raw,n){const c=raw?.roles??mafiaCounts(n),roles={};for(const r of Object.keys(mafiaRoles)){const x=Number(c[r]??0);if(!Number.isInteger(x)||x<0||x>n)throw Error('Неверное количество ролей');roles[r]=x;}const m=roles.mafia+roles.don;if(Object.values(roles).reduce((a,b)=>a+b,0)!==n||!roles.civil||!m||m>=n/2||['don','detective','doctor','maniac'].some(r=>roles[r]>1))throw Error('Проверьте баланс ролей и число мест');const duration=(v,d,min,max)=>{v=Number(v??d);if(!Number.isInteger(v)||v<min||v>max)throw Error('Неверная длительность этапа');return v;};return {roles,day:duration(raw?.day,180,30,600),night:duration(raw?.night,60,20,180),vote:duration(raw?.vote,45,15,120),reveal:raw?.reveal===true};}
+function mafiaAlive(s){return s.players.filter(p=>p.alive);}
+function mafiaPhase(s,phase,now){s.phase=phase;s.phaseId++;s.deadline=now+1000*(phase==='night'?s.rules.night:['vote','runoff'].includes(phase)?s.rules.vote:s.rules.day);s.actions={};s.ready=[];if(phase!=='runoff')s.candidates=[];}
+function mafiaSay(s,text){s.events.push({round:s.round,text});s.events=s.events.slice(-40);s.notice=text;}
+function mafiaEliminate(s,id,reason){const p=s.players.find(p=>p.id===id&&p.alive);if(!p)return;p.alive=false;mafiaSay(s,p.name+' '+reason+(s.rules.reveal?' · '+mafiaRoles[p.role]:''));}
+function mafiaFinish(s,now){const a=mafiaAlive(s),m=a.filter(p=>mafiaTeam(p.role)==='mafia').length,k=a.filter(p=>p.role==='maniac').length;let win=null;if(!a.length)win='draw';else if(k&&a.length===1)win='maniac';else if(!m&&!k)win='town';else if(m&&!k&&m>=a.length-m)win='mafia';if(!win)return false;s.phase='finished';s.winner=win;s.deadline=0;s.phaseId++;s.finishedAt=now;mafiaSay(s,({town:'Мирные победили',mafia:'Мафия победила',maniac:'Маньяк победил',draw:'Ничья'})[win]);return true;}
+function mafiaTop(votes){const c={};for(const v of votes)if(v)c[v]=(c[v]||0)+1;const max=Math.max(0,...Object.values(c));return Object.keys(c).filter(k=>c[k]===max).map(Number);}
+function mafiaAdvance(s,now){const a=mafiaAlive(s);if(s.phase==='intro'){mafiaPhase(s,'night',now);mafiaSay(s,'Город засыпает.');return;}if(s.phase==='day'){mafiaPhase(s,'vote',now);mafiaSay(s,'Голосование открыто.');return;}if(s.phase==='night'){const attacks=[];const m=a.filter(p=>mafiaTeam(p.role)==='mafia');let top=mafiaTop(m.map(p=>s.actions[p.id]));const don=m.find(p=>p.role==='don');if(top.length>1&&don&&top.includes(s.actions[don.id]))top=[s.actions[don.id]];if(top.length===1)attacks.push(top[0]);const k=a.find(p=>p.role==='maniac');if(k&&s.actions[k.id])attacks.push(s.actions[k.id]);const d=a.find(p=>p.role==='doctor'),saved=d&&s.actions[d.id];if(saved&&attacks.includes(saved))d.saves=(d.saves||0)+1;const q=a.find(p=>p.role==='detective');if(q&&s.actions[q.id]){const p=s.players.find(p=>p.id===s.actions[q.id]);if(p)q.checks.push({round:s.round,name:p.name,mafia:mafiaTeam(p.role)==='mafia'});}const dead=[...new Set(attacks)].filter(id=>id!==saved);mafiaSay(s,dead.length?'Доброе утро.':'Доброе утро. Ночью никто не выбыл.');for(const id of dead)mafiaEliminate(s,id,'выбыл ночью');if(mafiaFinish(s,now))return;s.round++;mafiaPhase(s,'day',now);return;}if(['vote','runoff'].includes(s.phase)){const top=mafiaTop(a.map(p=>s.actions[p.id]));if(top.length===1)mafiaEliminate(s,top[0],'выбыл по итогам голосования');else if(top.length>1&&s.phase==='vote'){s.candidates=top;mafiaPhase(s,'runoff',now);mafiaSay(s,'Ничья. Повторное голосование между кандидатами.');return;}else mafiaSay(s,'Никто не выбыл по итогам голосования.');if(mafiaFinish(s,now))return;mafiaPhase(s,'night',now);}}
+function mafiaAct(s,me,body,now,isStaff){const action=body.action,uid=Number(me.id),p=s.players.find(p=>p.id===uid),host=s.owner===uid;let changed=false;if(action==='join'){if(p)return false;if(s.phase!=='lobby'||s.players.length>=s.capacity)throw Error('Стол уже заполнен или партия началась');s.players.push({id:uid,name:me.game_nickname,tag:me.game_tag,alive:true});return true;}if(action==='close'){if(!host&&!isStaff)throw Error('Нет доступа');if(['finished','closed'].includes(s.phase))return false;s.phase='closed';s.phaseId++;s.deadline=0;mafiaSay(s,'Стол закрыт. Результат не засчитывается.');return true;}if(!p)throw Error('Сначала присоединитесь к столу');if(action==='leave'){if(s.phase!=='lobby')throw Error('Партия уже началась. Можно вернуться за своё место позже.');s.players=s.players.filter(x=>x.id!==uid);if(!s.players.length)s.phase='closed';else if(host)s.owner=s.players[0].id;return true;}if(action==='start'){if(!host||s.phase!=='lobby'||s.players.length!==s.capacity)throw Error('Стол должен быть заполнен');const roles=Object.entries(s.rules.roles).flatMap(([r,n])=>Array(n).fill(r));for(let i=roles.length-1;i>0;i--){const j=mafiaRandom(i+1);[roles[i],roles[j]]=[roles[j],roles[i]];}s.players.forEach((p,i)=>{p.role=roles[i];p.alive=true;p.checks=[];p.saves=0;});s.round=1;mafiaPhase(s,'intro',now);mafiaSay(s,'Первое утро. Знакомство без исключения.');return true;}if(['lobby','finished','closed'].includes(s.phase))throw Error('Действие недоступно');if(Number(body.phaseId)!==s.phaseId)throw Error('Этап уже изменился');if(!p.alive)throw Error('Выбывшие игроки наблюдают за партией');if(action==='chat'){const channel=body.channel==='mafia'?'mafia':'public';if(channel==='mafia'&&(s.phase!=='night'||mafiaTeam(p.role)!=='mafia'))throw Error('Чат недоступен');if(channel==='public'&&!['intro','day','vote','runoff'].includes(s.phase))throw Error('Город спит');const text=String(body.text||'').trim().slice(0,350);if(!text)throw Error('Пустое сообщение');const last=s.chat.slice().reverse().find(x=>x.id===uid);if(last&&now-last.at<900)throw Error('Слишком быстро');s.chat.push({id:uid,name:p.name,channel,text,at:now});s.chat=s.chat.slice(-60);return true;}if(action==='ready'){if(!['intro','day'].includes(s.phase))throw Error('Обсуждение завершено');if(!s.ready.includes(uid)){s.ready.push(uid);changed=true;}if(mafiaAlive(s).every(x=>s.ready.includes(x.id))){mafiaAdvance(s,now);changed=true;}return changed;}if(action==='choose'){const id=Number(body.target),target=s.players.find(x=>x.id===id&&x.alive);if(!target)throw Error('Выберите живого игрока');if(s.phase==='night'){if(!['mafia','don','detective','doctor','maniac'].includes(p.role))throw Error('Ночью у вас нет действия');if(mafiaTeam(p.role)==='mafia'&&mafiaTeam(target.role)==='mafia')throw Error('Нельзя выбирать сообщника');if(p.role!=='doctor'&&id===uid)throw Error('Нельзя выбирать себя');}else if(['vote','runoff'].includes(s.phase)){if(id===uid||s.phase==='runoff'&&!s.candidates.includes(id))throw Error('Недопустимый кандидат');}else throw Error('Голосование закрыто');s.actions[uid]=id;return true;}throw Error('Неизвестное действие');}
+function mafiaView(s,me,now){const p=s.players.find(x=>x.id===Number(me.id));if(!p)throw Error('Вы не за этим столом');const end=s.phase==='finished',mafia=mafiaTeam(p.role)==='mafia';return {id:s.id,title:s.title,capacity:s.capacity,owner:s.owner,private:s.private,phase:s.phase,phaseId:s.phaseId,round:s.round,deadline:s.deadline,serverNow:now,notice:s.notice,winner:s.winner||null,counts:s.rules.roles,players:s.players.map(x=>({id:x.id,name:x.name,alive:x.alive,role:end||x.id===p.id||s.rules.reveal&&!x.alive||mafia&&mafiaTeam(x.role)==='mafia'?x.role:null})),me:{id:p.id,role:p.role||null,alive:p.alive,checks:p.checks||[],choice:s.actions[p.id]||null,ready:s.ready.includes(p.id)},ready:s.ready.length,alive:mafiaAlive(s).length,candidates:s.candidates,events:s.events,chat:s.chat.filter(x=>x.channel==='public'||mafia&&p.alive),rules:s.rules};}
+async function mafiaApi(path,body,me,staff,db,ok,fail){if(me.verification_status!=='approved'||!me.game_tag||!me.game_nickname)return fail('Для игры пройдите верификацию',403);const q=(sql,...args)=>db.prepare(sql).bind(...args),one=(sql,...args)=>q(sql,...args).first(),all=async(sql,...args)=>(await q(sql,...args).all()).results;const now=Date.now(),uid=Number(me.id);if(path==='/api/mafia/list'){const rows=await all(`SELECT id,title,status,private_room,owner_id,state_json FROM mafia_rooms WHERE status='lobby' AND updated_at>? OR status NOT IN ('lobby','finished','closed') OR status='finished' AND updated_at>? ORDER BY updated_at DESC LIMIT 100`,now-86400000,now-86400000);return ok({rooms:rows.map(r=>{const s=JSON.parse(r.state_json),mine=s.players.some(p=>p.id===uid);return {id:mine||!r.private_room||staff?r.id:null,title:r.title,status:r.status,capacity:s.capacity,count:s.players.length,mine,private:!!r.private_room};}).filter(r=>r.id&&(r.mine||r.status==='lobby'||staff)),stats:await mafiaStats(db,me.game_tag)});}
+if(path==='/api/mafia/create'){const capacity=Number(body.capacity);if(!Number.isInteger(capacity)||capacity<6||capacity>20)return fail('От 6 до 20 мест');let rules;try{rules=mafiaRules(body.rules,capacity)}catch(e){return fail(e.message);}const id=mafiaCode(),title=String(body.title||'Мафия').trim().slice(0,70)||'Мафия';const count=await one(`SELECT COUNT(*) AS n FROM mafia_rooms WHERE owner_id=? AND status NOT IN ('finished','closed') AND updated_at>?`,uid,now-86400000);if(count.n>=3)return fail('Не более трёх активных столов');const s={id,title,owner:uid,capacity,private:body.private===true,phase:'lobby',phaseId:0,round:0,deadline:0,rules,players:[{id:uid,name:me.game_nickname,tag:me.game_tag,alive:true}],actions:{},ready:[],candidates:[],events:[],chat:[],notice:'Ожидаем игроков'};await q('INSERT INTO mafia_rooms(id,title,owner_id,private_room,status,state_json,updated_at) VALUES(?,?,?,?,?,?,?)',id,title,uid,s.private?1:0,'lobby',JSON.stringify(s),now).run();return ok({id,room:mafiaView(s,me,now)});}
+if(path==='/api/mafia/ranking'){return ok({ranking:await all(`SELECT MAX(nickname) AS nickname,COUNT(*) AS games,SUM(won) AS wins FROM mafia_results GROUP BY game_tag ORDER BY wins DESC,games ASC LIMIT 50`)});}
+if(!['/api/mafia/state','/api/mafia/action'].includes(path))return fail('Неизвестный запрос',404);const id=String(body.id||'').trim().toLowerCase();if(!/^[a-f0-9]{24}$/.test(id))return fail('Неверный код стола');for(let attempt=0;attempt<5;attempt++){const r=await one('SELECT * FROM mafia_rooms WHERE id=?',id);if(!r)return fail('Стол не найден',404);const s=JSON.parse(r.state_json),member=s.players.some(x=>x.id===uid),act=path.endsWith('/action');if(!member&&(!act||body.action!=='join'&&!(staff&&body.action==='close')))return fail('Вы не за этим столом',403);let changed=false;if(s.deadline&&now>=s.deadline&&!['finished','closed','lobby'].includes(s.phase)){mafiaAdvance(s,now);changed=true;}let error=null;if(act)try{changed=mafiaAct(s,me,body,now,staff)||changed;}catch(e){error=e.message;}if(changed){const mutation=mafiaCode(),st=[q('UPDATE mafia_rooms SET state_json=?,status=?,owner_id=?,revision=revision+1,mutation_id=?,updated_at=? WHERE id=? AND revision=?',JSON.stringify(s),s.phase,s.owner,mutation,now,id,r.revision)];if(s.phase==='finished'&&r.status!=='finished'){const results=s.players.map(p=>({id:p.id,tag:p.tag,name:p.name,role:p.role,won:Number(mafiaTeam(p.role)===s.winner),saves:p.saves||0}));st.push(q(`INSERT OR IGNORE INTO mafia_results(room_id,user_id,game_tag,nickname,role,won,saves,finished_at) SELECT ?,json_extract(j.value,'$.id'),json_extract(j.value,'$.tag'),json_extract(j.value,'$.name'),json_extract(j.value,'$.role'),json_extract(j.value,'$.won'),json_extract(j.value,'$.saves'),? FROM json_each(?) j WHERE EXISTS(SELECT 1 FROM mafia_rooms WHERE id=? AND mutation_id=?)`,id,now,JSON.stringify(results),id,mutation));}const result=st.length===1?[await st[0].run()]:await db.batch(st);if(!result[0].meta.changes)continue;}if(error)return fail(error);if(!s.players.some(p=>p.id===uid))return ok({left:true});return ok({room:mafiaView(s,me,now)});}return fail('Стол обновляется, повторите действие',409);}
+async function mafiaStats(db,tag){if(!tag)return {games:0,wins:0,mafia:0,detective:0,saves:0,streak:0};const rows=(await db.prepare('SELECT role,won,saves FROM mafia_results WHERE game_tag=? COLLATE NOCASE ORDER BY finished_at DESC,room_id DESC').bind(tag).all()).results;let streak=0,best=0;for(const r of rows){streak=r.won?streak+1:0;best=Math.max(best,streak);}return {games:rows.length,wins:rows.filter(r=>r.won).length,mafia:rows.filter(r=>r.won&&mafiaTeam(r.role)==='mafia').length,detective:rows.filter(r=>r.won&&r.role==='detective').length,saves:rows.reduce((n,r)=>n+Number(r.saves),0),streak:best};}
