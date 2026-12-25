@@ -70,6 +70,58 @@ function clean(value, max = 200) {
     ? value.trim().slice(0, max) : "";
 }
 
+
+// Browser authentication: randomly generated 192-bit secrets, never user-chosen weak passwords.
+const WEB_COOKIE='__Host-svoya_session';
+const WEB_LIFETIME=30*24*60*60;
+const webNow=()=>Math.floor(Date.now()/1000);
+function webSecret(){const bytes=crypto.getRandomValues(new Uint8Array(24));return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');}
+async function webHash(kind,value){const d=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('svoya-liga:web:v1:'+kind+':'+value));return Array.from(new Uint8Array(d),b=>b.toString(16).padStart(2,'0')).join('');}
+function webEqual(a,b){if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}
+function webCookie(request){return (request.headers.get('Cookie')||'').split(';').map(x=>x.trim()).find(x=>x.startsWith(WEB_COOKIE+'='))?.slice(WEB_COOKIE.length+1)||'';}
+function webReply(data,status=200,session){const headers={'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'};if(session!==undefined)headers['Set-Cookie']=WEB_COOKIE+'='+session+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+(session?WEB_LIFETIME:0);return new Response(JSON.stringify(data),{status,headers});}
+const webFail=(error,status=400)=>webReply({success:false,error},status);
+const webEmail=v=>typeof v==='string'?v.trim().toLowerCase():'';
+const webEmailValid=v=>v.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+const webSecretValid=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{32}$/.test(v);
+async function webLimit(db,request,kind,email=''){
+  const now=webNow(), ip=request.headers.get('CF-Connecting-IP')||'unknown';
+  const limits=kind==='register'?[[`reg:${ip}`,8,86400]]:kind==='enable'?[[`enable:${ip}`,12,3600]]:[[`${kind}:ip:${ip}`,40,900],[`${kind}:email:${email}`,12,900]];
+  for(const [raw,max,window] of limits){const key=await webHash('rate',raw);const row=await db.prepare(`INSERT INTO web_auth_limits(key,attempts,expires_at) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET attempts=CASE WHEN expires_at<=? THEN 1 ELSE attempts+1 END,expires_at=CASE WHEN expires_at<=? THEN excluded.expires_at ELSE expires_at END RETURNING attempts`).bind(key,now+window,now,now).first();if(!row||row.attempts>max)return false;}
+  if(crypto.getRandomValues(new Uint8Array(1))[0]<16){await db.batch([db.prepare('DELETE FROM web_auth_limits WHERE expires_at<=?').bind(now),db.prepare('DELETE FROM web_sessions WHERE expires_at<=?').bind(now)]);}
+  return true;
+}
+async function webUser(db,request){const token=webCookie(request);if(!webSecretValid(token))return null;return db.prepare('SELECT u.* FROM web_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?').bind(await webHash('session',token),webNow()).first();}
+async function webCredentials(){const password=webSecret(),recovery=webSecret(),session=webSecret();return {password,recovery,session,pwHash:await webHash('password',password),recHash:await webHash('recovery',recovery),sessionHash:await webHash('session',session)};}
+async function webAuth(path,request,db,body){
+  if(path==='/api/web/logout'){const token=webCookie(request);if(webSecretValid(token))await db.prepare('DELETE FROM web_sessions WHERE token_hash=?').bind(await webHash('session',token)).run();return webReply({success:true},200,'');}
+  const email=webEmail(body.email);if(!webEmailValid(email))return webFail('Укажите корректный email');
+  const kind=path.slice('/api/web/'.length);if(!['register','login','recover'].includes(kind))return webFail('Раздел не найден',404);
+  if(!await webLimit(db,request,kind,email))return webFail('Слишком много попыток. Попробуйте позже.',429);
+  const account=await db.prepare('SELECT a.*,u.role FROM web_accounts a JOIN users u ON u.id=a.user_id WHERE a.email=? COLLATE NOCASE').bind(email).first();
+  if(kind==='register'){
+    const nick=clean(body.game_nickname,80),tag=clean(body.game_tag,80).toUpperCase();if(!nick||!tag)return webFail('Укажите игровой ник и тег');
+    if(account||await db.prepare('SELECT 1 FROM users WHERE game_tag=? COLLATE NOCASE').bind(tag).first())return webFail('Email или игровой тег уже используются. Войдите в существующий аккаунт или обратитесь к администрации.',409);
+    const c=await webCredentials(),id='web:'+webSecret(),now=webNow();
+    try{await db.batch([db.prepare(`INSERT INTO users(telegram_id,first_name,game_nickname,game_tag,verification_status,role,club_member) VALUES(?,?,?,?,'pending','user',0)`).bind(id,nick,nick,tag),db.prepare('INSERT INTO web_accounts(user_id,email,password_hash,recovery_hash,created_at) SELECT id,?,?,?,? FROM users WHERE telegram_id=?').bind(email,c.pwHash,c.recHash,now,id),db.prepare('INSERT INTO web_sessions(token_hash,user_id,expires_at) SELECT ?,id,? FROM users WHERE telegram_id=?').bind(c.sessionHash,now+WEB_LIFETIME,id)]);}catch(e){if(/unique|constraint/i.test(e.message))return webFail('Email или тег уже используются',409);throw e;}
+    return webReply({success:true,password:c.password,recovery_code:c.recovery,email},200,c.session);
+  }
+  const secret=kind==='recover'?body.recovery_code:body.password;
+  const candidate=await webHash(kind==='recover'?'recovery':'password',webSecretValid(secret)?secret:'invalid');
+  const expected=account?(kind==='recover'?account.recovery_hash:account.password_hash):'0'.repeat(64);
+  if(!webEqual(candidate,expected)||!account)return webFail('Неверный email или код входа',401);
+  if(await db.prepare("SELECT 1 FROM hidden_players WHERE kind='user' AND player_id=?").bind(account.user_id).first())return webFail('Доступ аккаунта закрыт',403);
+  const now=webNow();
+  if(kind==='recover'){
+    const c=await webCredentials();
+    // Compare-and-swap and invalidate all old browser sessions in the same transaction.
+    const changes=await db.batch([db.prepare('UPDATE web_accounts SET password_hash=?,recovery_hash=? WHERE user_id=? AND recovery_hash=?').bind(c.pwHash,c.recHash,account.user_id,expected),db.prepare('DELETE FROM web_sessions WHERE user_id=? AND EXISTS(SELECT 1 FROM web_accounts WHERE user_id=? AND recovery_hash=?)').bind(account.user_id,account.user_id,c.recHash),db.prepare('INSERT INTO web_sessions(token_hash,user_id,expires_at) SELECT ?,user_id,? FROM web_accounts WHERE user_id=? AND recovery_hash=?').bind(c.sessionHash,now+WEB_LIFETIME,account.user_id,c.recHash)]);
+    if(!changes[0].meta.changes)return webFail('Код восстановления уже использован',401);
+    return webReply({success:true,password:c.password,recovery_code:c.recovery,email},200,c.session);
+  }
+  const session=webSecret();await db.prepare('INSERT INTO web_sessions(token_hash,user_id,expires_at) SELECT ?,user_id,? FROM web_accounts WHERE user_id=? AND password_hash=?').bind(await webHash('session',session),now+WEB_LIFETIME,account.user_id,expected).run();return webReply({success:true},200,session);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -82,7 +134,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "5.1"
+          version: "5.2"
         });
       }
 
@@ -95,44 +147,29 @@ export default {
       }
 
       const body = await request.json().catch(() => null);
-
-      const tg = await verifyTelegram(
-        body?.initData, env.BOT_TOKEN
-      );
-
-      if (!tg) {
-        return json({
-          error: "Откройте приложение заново через Telegram"
-        }, 401);
-      }
-
+      if(!body || typeof body!=='object' || Array.isArray(body))return webFail('Неверный запрос');
       const db = env.DB;
-
-      const stmt = (sql, ...args) =>
-        db.prepare(sql).bind(...args);
-
-      const run = (sql, ...args) =>
-        stmt(sql, ...args).run();
-
-      const first = (sql, ...args) =>
-        stmt(sql, ...args).first();
-
-      const all = async (sql, ...args) =>
-        (await stmt(sql, ...args).all()).results;
-
-      await run(`
-        INSERT INTO users
-          (telegram_id, telegram_username, first_name)
-        VALUES (?, ?, ?)
-        ON CONFLICT(telegram_id) DO UPDATE SET
-          telegram_username = excluded.telegram_username,
-          first_name = excluded.first_name
-      `, String(tg.id), tg.username || null,
-         tg.first_name || null);
-
-      const me = await first(`
-        SELECT * FROM users WHERE telegram_id = ?
-      `, String(tg.id));
+      const stmt = (sql, ...args) => db.prepare(sql).bind(...args);
+      const run = (sql, ...args) => stmt(sql, ...args).run();
+      const first = (sql, ...args) => stmt(sql, ...args).first();
+      const all = async (sql, ...args) => (await stmt(sql, ...args).all()).results;
+      const sameOrigin=request.headers.get('Origin')===url.origin;
+      if(['/api/web/register','/api/web/login','/api/web/recover','/api/web/logout'].includes(path)){
+        if(!sameOrigin)return webFail('Недопустимый источник запроса',403);
+        return await webAuth(path,request,db,body);
+      }
+      let me, tg=null;
+      if(body.initData){
+        tg=await verifyTelegram(body.initData,env.BOT_TOKEN);
+        if(!tg)return webFail('Откройте приложение заново через Telegram',401);
+        await run(`INSERT INTO users(telegram_id,telegram_username,first_name) VALUES(?,?,?) ON CONFLICT(telegram_id) DO UPDATE SET telegram_username=excluded.telegram_username,first_name=excluded.first_name`,String(tg.id),tg.username||null,tg.first_name||null);
+        me=await first('SELECT * FROM users WHERE telegram_id=?',String(tg.id));
+      }else if(sameOrigin){me=await webUser(db,request);}
+      if(!me)return webFail('Войдите в приложение',401);
+      const browserOnly=String(me.telegram_id).startsWith('web:');
+      me.browser_only=browserOnly;
+      me.web_login=!!await first('SELECT 1 FROM web_accounts WHERE user_id=?',me.id);
+      me.login_mode=tg?'telegram':'browser';
 
       const ownerSetting = await first("SELECT value FROM settings WHERE key='owner_user_id'");
       const owner = String(me.id) === String(ownerSetting?.value);
@@ -152,6 +189,29 @@ export default {
       const ok = data => json({ success: true, ...data });
       const fail = (error, status = 400) =>
         json({ success: false, error }, status);
+
+      if(path==='/api/web/enable'){
+        if(!tg)return fail('Подключение входа доступно только из Telegram',403);
+        if(!me.game_tag || !me.game_nickname)return fail('Сначала заполните игровой профиль');
+        if(me.web_login)return fail('Вход через браузер уже подключён. Используйте сохранённый код восстановления.');
+        const email=webEmail(body.email);if(!webEmailValid(email))return fail('Укажите корректный email');
+        if(!sameOrigin)return fail('Недопустимый источник запроса',403);
+        if(!await webLimit(db,request,'enable',email))return fail('Слишком много попыток',429);
+        const c=await webCredentials();try{await run('INSERT INTO web_accounts(user_id,email,password_hash,recovery_hash,created_at) VALUES(?,?,?,?,?)',me.id,email,c.pwHash,c.recHash,webNow());}catch(e){if(/unique|constraint/i.test(e.message))return fail('Email уже используется или вход подключён',409);throw e;}
+        return ok({email,password:c.password,recovery_code:c.recovery});
+      }
+      if(path==='/api/web/verification-photo'){
+        if(!me.game_tag||!me.game_nickname||me.verification_status==='approved')return fail('Загрузка доступна только до одобрения заполненного профиля');
+        const data=body.data;if(typeof data!=='string'||data.length>500000||!/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(data))return fail('Загрузите изображение JPEG');
+        await run(`INSERT INTO web_verification_photos(user_id,game_tag,game_nickname,image_data) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET game_tag=excluded.game_tag,game_nickname=excluded.game_nickname,image_data=excluded.image_data,updated_at=CURRENT_TIMESTAMP`,me.id,me.game_tag,me.game_nickname,data);
+        if(me.verification_status==='rejected')await run("UPDATE users SET verification_status='pending' WHERE id=? AND verification_status='rejected'",me.id);
+        return ok({});
+      }
+      if(path==='/api/admin/verification-photo'){
+        if(!admin&&!moderator)return fail('Нет доступа',403);
+        const photo=await first(`SELECT p.image_data,p.updated_at FROM web_verification_photos p JOIN users u ON u.id=p.user_id WHERE p.user_id=? AND p.game_tag=u.game_tag COLLATE NOCASE AND p.game_nickname=u.game_nickname`,Number(body.id));
+        if(!photo)return fail('Скриншот не найден',404);return ok({photo});
+      }
 
       if (path.startsWith("/api/admin/") && !admin && !(moderator && ["/api/admin/users","/api/admin/verify","/api/admin/rules","/api/admin/party/create","/api/admin/party/status","/api/admin/party/edit","/api/admin/booking/cancel","/api/admin/attendance"].includes(path))) {
         return fail("Нет доступа", 403);
@@ -214,7 +274,7 @@ export default {
         if(kind==='user'&&(!owner||String(id)===String(ownerSetting?.value)))return fail('Нет доступа',403);
         const future=await first(`SELECT 1 FROM bookings b JOIN parties p ON p.id=b.party_id WHERE ${kind==='friend'?'b.friend_id':'b.user_id'}=? AND b.status!='cancelled' AND p.status NOT IN ('completed','cancelled') AND julianday(p.start_at)>julianday('now')`,id);if(future)return fail('Сначала отмените будущие записи игрока');
         await run('INSERT OR IGNORE INTO hidden_players(kind,player_id) VALUES(?,?)',kind,id);if(path.startsWith('/api/admin/'))await log('player-delete',{id,kind});
-        if(kind==='user'){await db.batch([stmt("UPDATE users SET club_member=0,role='user' WHERE id=?",id),stmt('UPDATE club_roster SET active=0 WHERE user_id=?',id)]);}
+        if(kind==='user'){await db.batch([stmt("UPDATE users SET club_member=0,role='user' WHERE id=?",id),stmt('UPDATE club_roster SET active=0 WHERE user_id=?',id),stmt('DELETE FROM web_sessions WHERE user_id=?',id),stmt('DELETE FROM web_verification_photos WHERE user_id=?',id)]);}
         return ok({});
       }
       if(path==='/api/admin/poll/delete'){const id=Number(body.id);await db.batch([stmt('DELETE FROM poll_votes WHERE poll_id=?',id),stmt('DELETE FROM poll_options WHERE poll_id=?',id),stmt('DELETE FROM poll_settings WHERE poll_id=?',id),stmt('DELETE FROM polls WHERE id=?',id)]);await log('poll/delete',{id});return ok({});}
@@ -365,7 +425,8 @@ export default {
         return ok({
           user: me,
           friends,
-          verification_contact: "Diawert"
+          verification_contact: "Diawert",
+          verification_photo: !!await first("SELECT 1 FROM web_verification_photos WHERE user_id=? AND game_tag=? COLLATE NOCASE AND game_nickname=?",me.id,me.game_tag,me.game_nickname)
         });
       }
 
@@ -397,6 +458,7 @@ export default {
           WHERE id = ?
         `, nick, tag, tag, me.id);
 
+        if(nick!==me.game_nickname||tag!==String(me.game_tag||'').toUpperCase())await run('DELETE FROM web_verification_photos WHERE user_id=? AND NOT (game_tag=? COLLATE NOCASE AND game_nickname=?)',me.id,tag,nick);
         return ok({
           user: await first(
             "SELECT * FROM users WHERE id = ?", me.id
@@ -783,7 +845,7 @@ export default {
       if (path === "/api/admin/users") {
         return ok({
           users: await all(`
-            SELECT u.*, CASE WHEN u.id = ? THEN 1 ELSE 0 END AS is_owner, CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS roster_member FROM users u WHERE NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id) ORDER BY id DESC
+            SELECT u.*, CASE WHEN CAST(u.telegram_id AS TEXT) LIKE 'web:%' THEN 1 ELSE 0 END AS browser_only, EXISTS(SELECT 1 FROM web_verification_photos vp WHERE vp.user_id=u.id AND vp.game_tag=u.game_tag COLLATE NOCASE AND vp.game_nickname=u.game_nickname) AS has_verification_photo, CASE WHEN u.id = ? THEN 1 ELSE 0 END AS is_owner, CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS (SELECT 1 FROM club_roster cr WHERE cr.active=1 AND cr.user_id=u.id AND cr.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS roster_member FROM users u WHERE NOT EXISTS (SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id) ORDER BY id DESC
           `, Number(ownerSetting?.value || 0)),
           friends: await all(`
             SELECT f.*, u.telegram_username
@@ -836,6 +898,7 @@ export default {
                : "Статус проверки: " + status)
         ]);
 
+        if(table==='users' && status==='approved')await run('DELETE FROM web_verification_photos WHERE user_id=?',player.id);
         await log('verify', {id:body.id||body.party_id||body.user_id||body.poll_id||null});
         return ok({});
       }
