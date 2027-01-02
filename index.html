@@ -473,6 +473,9 @@ body[data-page="home"] #home .welcome,body[data-page="home"] #home .welcome+p{po
 #club .card details > .card{border:0;box-shadow:none;background:transparent;padding:10px 0;margin:6px 0;}
 #club .event-cover{display:block;width:100%;height:auto;max-height:160px;aspect-ratio:16/9;object-fit:cover;}
 
+
+/* v6.8 — explicit booking confirmation and collapsed additional booking */
+.booking-success{margin:14px 0;padding:14px 16px;border:1px solid #6caa86;border-radius:16px;background:#22433165;color:#b8f2cd}.booking-success strong{display:block;font-size:19px;color:#b8f2cd}.booking-success p{margin:5px 0 0;color:inherit;font-size:14px}.booking-success.booking-reserve{border-color:#c8a05f;background:#614b2760;color:#ffe0a2}.booking-success.booking-reserve strong{color:#ffe0a2}.booking-action{margin:10px 0 14px}.booking-action>summary{list-style:none;border:1px solid #dd77a5;border-radius:15px;background:linear-gradient(145deg,#783452,#3c1a32);padding:14px;text-align:center;color:#fff2f8;font-weight:600;cursor:pointer}.booking-action>summary::-webkit-details-marker{display:none}.booking-action[open]>summary{margin-bottom:12px}.booking-action>summary:focus-visible{outline:2px solid #edc98e}
 </style>
 
 <style>
@@ -498,6 +501,10 @@ body[data-page="home"] #home .quick button:nth-child(8){position:relative;}body[
 .attendance-actions button{margin:0;min-width:0;padding:10px 6px;font-size:14px}
 .attendance-edit{margin:4px 0 0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;text-align:right}
 .attendance-edit summary{font-size:12px!important;font-weight:400!important;opacity:.75;padding:4px 0!important;cursor:pointer}
+</style>
+<style>
+.player-open{display:inline-flex!important;align-items:center;gap:7px;width:auto!important;min-height:0!important;padding:3px 4px!important;margin:0!important;border:0!important;border-radius:6px;background:transparent!important;box-shadow:none!important;color:inherit!important;font:inherit!important;text-align:left;vertical-align:middle;max-width:100%;overflow-wrap:anywhere;white-space:normal!important}
+.player-open:focus-visible{outline:2px solid #edc98e}.player-open .league-avatar{flex-shrink:0}.player-open .player-chevron{color:#edc98e;margin-left:3px}.public-player-header{display:flex;align-items:center;gap:15px}.public-player-header .league-avatar{width:75px!important;height:75px!important;flex-shrink:0;font-size:26px}.public-player-header h2{margin:0;overflow-wrap:anywhere}.public-player-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}.public-player-stats>div{border:1px solid #85526f;border-radius:13px;text-align:center;padding:11px 4px;background:#51213b55;overflow-wrap:anywhere}.public-player-stats b{display:block;color:#edc98e;font-size:22px}.public-player-stats small{font-size:11px}.public-award-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}.public-award-grid .award-tile{min-width:0;margin:0;padding:10px 5px;text-align:center;border:1px solid #e5b66e;border-radius:15px;background:linear-gradient(145deg,#51213b,#2c142b);box-shadow:0 0 12px #e6a14a44;overflow-wrap:anywhere}.public-award-grid summary{display:flex;flex-direction:column;align-items:center;gap:6px;color:#edc98e;font-size:12px;list-style:none}.public-award-grid summary::-webkit-details-marker{display:none}.public-award-grid .gold-mini{width:37px;height:37px}.public-award-grid p{font-size:11px;margin:8px 0 0}
 </style>
 </head>
 
@@ -527,7 +534,7 @@ body[data-page="home"] #home .quick button:nth-child(8){position:relative;}body[
 
 <section id="polls"></section>
 
-<section id="members"></section>
+<section id="members"></section><section id="player-public"></section>
 
 <section id="profile"></section>
 
@@ -576,7 +583,7 @@ let toastTimer;
 
 let viewVersion = 0;
 let homeSnapshot=null, homeSnapshotUser=null;
-const pageTitles={home:'Главная',events:'Пати',records:'Мои записи',club:'Клуб',chats:'Чаты',profile:'Мой профиль',admin:'Админ-панель',guides:'Гайды',schedule:'Расписание',awards:'Награды',news:'События',polls:'Голосования',mafia:'Мафия',members:'Игроки',notifications:'Уведомления',more:'Ещё'};
+const pageTitles={home:'Главная',events:'Пати',records:'Мои записи',club:'Клуб',chats:'Чаты',profile:'Мой профиль',admin:'Админ-панель',guides:'Гайды',schedule:'Расписание',awards:'Награды',news:'События',polls:'Голосования',mafia:'Мафия',members:'Игроки','player-public':'Профиль игрока',notifications:'Уведомления',more:'Ещё'};
 function loadingPage(next){return '<h2>'+esc(pageTitles[next]||'Своя лига')+'</h2><div class="page-loading" role="status"><span class="loading-spinner"></span>Обновляем данные…</div><div class="loading-placeholder"></div>';}
 
 
@@ -678,7 +685,7 @@ await api(path,data);
 
 notify(message || 'Готово 💗');
 
-if(page==='events')await eventTab(eventMode);else {await show(page,false);if(page==='admin'&&['admin/verify','admin/player-block','admin/player-unblock','admin/account-delete','admin/player-delete'].includes(path))$('verifyList')?.closest('.admin-group')?.setAttribute('open','');}
+if(page==='events'||page==='records')await eventTab(eventMode);else {await show(page,false);if(page==='admin'&&['admin/verify','admin/player-block','admin/player-unblock','admin/account-delete','admin/player-delete'].includes(path))$('verifyList')?.closest('.admin-group')?.setAttribute('open','');}
 
 }catch(e){
 
@@ -780,6 +787,7 @@ if(next!=='mafia'&&typeof mfTimer!=='undefined'){clearInterval(mfTimer);mfTimer=
 if(typeof communityStop==='function')communityStop();
 page=next;document.body.classList.remove('mf-playing');
 if(next==='events')eventMode='upcoming';
+if(next==='records')eventMode='mine';
 document.body.dataset.page=next;
 
 const version=++viewVersion;
@@ -818,6 +826,7 @@ events:renderEvents,
 polls:renderPolls,
 
 members:renderMembers,
+'player-public':renderPublicPlayer,
 
 profile:renderProfile,
 
@@ -968,11 +977,11 @@ html+=card(
 
 '<label>Игровой ник</label>'+
 
-'<input id="friendNick" maxlength="80" placeholder="Ник друга">'+
+'<input id="friendNick" maxlength="80" placeholder="Ник друга (обязательно)" required>'+
 
 '<label>Игровой тег</label>'+
 
-'<input id="friendTag" maxlength="80" placeholder="Тег друга">'+
+'<input id="friendTag" maxlength="80" placeholder="Тег друга (обязательно)" required>'+
 
 '<button onclick="addFriend()">Добавить</button>'
 
@@ -1008,6 +1017,7 @@ game_tag:val('gameTag')
 
 function addFriend(){
 
+if(!val('friendNick').trim()||!val('friendTag').trim())return notify('Укажи игровой ник и тег друга');
 act('friends/add',{
 
 game_nickname:val('friendNick'),
@@ -1026,7 +1036,7 @@ async function renderEvents(mode="upcoming"){
 
 const [d,profile]=await Promise.all([
 
-api('parties'),
+api('parties',{admin:!!me?.is_staff}),
 
 api('profile')
 
@@ -1160,7 +1170,7 @@ content+='<details><summary>Основной список ('+main.length+')</sum
 
 (main.length?main.map((b,i)=>
 
-'<div class="line">'+(i+1)+'. '+leagueAvatar(b.avatar_url,b.game_nickname)+esc(b.game_nickname)+
+'<div class="line">'+(i+1)+'. '+publicPlayerLink(b.public_player_id,b.avatar_url,b.game_nickname)+
 
 (b.status==='confirmed'?' ✓':'')+'</div>'
 
@@ -1172,13 +1182,43 @@ content+='<details><summary>Резерв ('+reserve.length+')</summary>'+
 
 (reserve.length?reserve.map((b,i)=>
 
-'<div class="line">'+(i+1)+'. '+leagueAvatar(b.avatar_url,b.game_nickname)+esc(b.game_nickname)+'</div>'
+'<div class="line">'+(i+1)+'. '+publicPlayerLink(b.public_player_id,b.avatar_url,b.game_nickname)+'</div>'
 
 ).join(''):'<p>Резерв пуст.</p>')+
 
 '</details>';
 
-if(mine.length){
+if(me.is_staff && future && ['open','closed'].includes(p.status)){
+ content+='<h3>Управление списком</h3>'+telegramRosterButton(p)+staffBookingForm(p)+'<details><summary>Управлять участниками ('+bookings.length+')</summary>'+bookings.map(b=>adminBookingMarkup(b,p)).join('')+'</details>';
+}
+if(!me.is_staff){
+const selfBooking=mine.find(b=>Number(b.my_player_id)===0&&b.my_player_id!=null)||bookings.find(b=>b.public_player_id!=null&&Number(b.public_player_id)===Number(me.id));
+const selfBooked=blocked.has(0)||!!selfBooking;
+const hasBooking=mine.length>0||selfBooked;
+if(selfBooked){
+ const inReserve=selfBooking?.status==='reserve';
+ const status=selfBooking?.status==='confirmed'?'Участие подтверждено':inReserve?'Вы в резерве':selfBooking?'Вы в основном списке':'Ваш ник уже в списке участников';
+ content+='<div class="booking-success '+(inReserve?'booking-reserve':'')+'" role="status"><strong>'+(inReserve?'✓ Вы записаны в резерв':'✓ Вы записаны!')+'</strong><p>'+esc(status)+'</p>'+(Number(p.reward)>0&&selfBooking?.mine&&selfBooking.status!=='confirmed'&&!selfBooking.ruby_photo?'<p>Осталось отправить скриншот рубинов ниже.</p>':'')+'</div>';
+}else if(mine.length){
+ content+='<div class="booking-success" role="status"><strong>✓ Запись оформлена!</strong><p>Записанные вами игроки: '+mine.map(b=>esc(b.game_nickname)+' — '+esc(statusText(b.status))).join('; ')+'. Вы пока не записаны.</p></div>';
+}
+if(open&&mine.length<3){
+ if(!me.profile_ready){
+ content+='<p>Заполни игровой ник и тег. Если проверка отклонена, обратись к администрации.</p><button class="secondary" onclick="show(\'profile\')">Открыть профиль</button>';
+ }else if(hasBooking){
+ const self=available.filter(a=>a.id===0), others=available.filter(a=>a.id!==0);
+ if(self.length)content+='<details class="booking-action"><summary>Записать себя</summary>'+bookingForm(p,self,main.length,'self')+'</details>';
+ if(others.length)content+='<details class="booking-action"><summary>＋ Записать друга</summary>'+bookingForm(p,others,main.length,'friend')+'</details>';
+ else content+='<details class="booking-action"><summary>＋ Записать друга</summary><p>Нет доступных друзей для записи. Добавь друга в профиле или проверь, не записан ли он уже.</p><button class="secondary" onclick="show(\'profile\')">Мои друзья</button></details>';
+ }else if(available.length){
+ content+='<h3>Запись на мероприятие</h3>'+bookingForm(p,available,main.length,'initial');
+ }else{
+ content+='<p class="muted">Нет доступных игроков для записи. Возможно, все уже записаны.</p><button class="secondary" onclick="show(\'profile\')">Мои друзья</button>';
+ }
+}else if(open&&mine.length>=3){content+='<p class="muted">Достигнут лимит: 3 записи на мероприятие.</p>';}
+}
+
+if(mine.length && !me.is_staff){
 
 content+='<h3>Мои записи</h3>';
 
@@ -1186,7 +1226,7 @@ for(const b of mine){
 
 content+='<div class="line"><b>'+
 
-leagueAvatar(b.avatar_url,b.game_nickname)+esc(b.game_nickname)+'</b><p>'+
+publicPlayerLink(b.public_player_id,b.avatar_url,b.game_nickname)+'</b><p>'+
 
 statusBadge(b.status)+'</p>';
 
@@ -1209,66 +1249,6 @@ content+='</div>';
 
 }
 
-if(open && mine.length<3){
-
-if(!me.profile_ready){
-
-content+='<p>Заполни игровой ник и тег. Если проверка отклонена, обратись к администрации.</p>'+
-
-'<button class="secondary" onclick="show(\'profile\')">Открыть профиль</button>';
-
-}else if(!available.length){
-
-content+='<p class="green">✓ Нет доступных игроков для записи. Возможно, все уже записаны.</p>'+
-
-'<button class="secondary" onclick="show(\'profile\')">Мои друзья</button>';
-
-}else{
-
-content+='<h3>Запись на мероприятие</h3>'+
-
-'<label>Кого записываем?</label>'+
-
-'<select id="player'+p.id+'">'+
-
-available.map(a=>
-
-'<option value="'+a.id+'">'+esc(a.name)+'</option>'
-
-).join('')+
-
-'</select>'+
-
-'<div class="rules-box">'+
-
-'<h3>📋 Правила участия</h3>'+
-
-'<p>'+esc(p.rules || 'Для этого мероприятия отдельные правила не указаны.')+'</p>'+
-
-'</div>'+
-
-'<label class="check">'+
-
-'<input type="checkbox" id="rules'+p.id+'">'+
-
-'Я ознакомился с правилами мероприятия и принимаю их.'+
-
-'</label>'+
-
-'<button onclick="book('+p.id+','+p.rules_version+')">'+
-
-(main.length>=p.capacity?'Записаться в резерв':'Записаться на пати')+
-
-'</button>';
-
-}
-
-}else if(open && mine.length>=3){
-
-content+='<p class="muted">Достигнут лимит: 3 записи на мероприятие.</p>';
-
-}
-
 html+=card(content);
 
 }
@@ -1277,11 +1257,16 @@ return html+(visible?"":empty("В этом разделе пока нет пат
 
 }
 
-function book(id,version){
+function bookingForm(p,players,occupied,kind){
+ const suffix=Number(p.id)+'-'+kind;
+ return '<label>'+ (kind==='friend'?'Выбери друга':'Кого записываем?')+'</label><select id="player'+suffix+'">'+players.map(a=>'<option value="'+Number(a.id)+'">'+esc(a.name)+'</option>').join('')+'</select><div class="rules-box"><h3>📋 Правила участия</h3><p>'+esc(p.rules||'Для этого мероприятия отдельные правила не указаны.')+'</p></div><label class="check"><input type="checkbox" id="rules'+suffix+'">Я ознакомился с правилами мероприятия и принимаю их.</label><button onclick="book('+Number(p.id)+','+Number(p.rules_version)+',\''+kind+'\')">'+(occupied>=p.capacity?'Записаться в резерв':kind==='friend'?'Записать друга':'Записаться на пати')+'</button>';
+}
 
-const checkbox=$('rules'+id);
+function book(id,version,kind='initial'){
 
-const player=$('player'+id);
+const checkbox=$('rules'+id+'-'+kind);
+
+const player=$('player'+id+'-'+kind);
 
 if(!player){
 
@@ -1331,7 +1316,10 @@ async function uploadRubyPhoto(id){if(busy)return;const f=$('rubyPhoto'+id)?.fil
 async function viewRubyPhoto(id){try{const d=await api('admin/booking/ruby-photo',{booking_id:id});const el=$('rubyPreview'+id);if(!el)return;const im=document.createElement('img');im.alt='Скриншот рубинов';im.style.cssText='max-width:100%;height:auto;border-radius:12px';im.src='data:image/jpeg;base64,'+d.photo.image_data;el.replaceChildren(im);}catch(e){notify(e.message);}}
 function approveBooking(id){if(confirm('Подтвердить запись игрока?'))act('admin/booking/confirm',{booking_id:id},'Запись подтверждена');}
 function rejectRubyPhoto(id){const reason=prompt('Причина отклонения скриншота','Загрузите актуальный скриншот рубинов');if(reason!==null)act('admin/booking/reject-photo',{booking_id:id,reason},'Запрошен новый скриншот');}
-function adminBookingMarkup(b,p){const admin=me.is_owner||me.role==='admin',active=new Date(p.start_at)>new Date()&&['open','closed'].includes(p.status),paid=Number(p.reward)>0;let html='<div class="line"><b>'+leagueAvatar(b.avatar_url,b.game_nickname)+esc(b.game_nickname)+'</b><p>'+esc(statusText(b.status))+'</p>';if(admin&&active&&['booked','reserve'].includes(b.status)){if(paid){html+='<p>'+(b.ruby_photo?'Скриншот загружен':'Ожидает скриншот')+'</p>';if(b.ruby_photo)html+='<button class="secondary" onclick="viewRubyPhoto('+b.id+')">Посмотреть скриншот</button><div id="rubyPreview'+b.id+'"></div><button class="secondary" onclick="rejectRubyPhoto('+b.id+')">Запросить новый скриншот</button>';}if(b.status==='booked'&&(!paid||b.ruby_photo))html+='<button onclick="approveBooking('+b.id+')">Подтвердить запись</button>';}if(admin&&b.ruby_photo&&b.status==='confirmed')html+='<button class="secondary" onclick="viewRubyPhoto('+b.id+')">Посмотреть скриншот</button><div id="rubyPreview'+b.id+'"></div>';return html+'<button class="danger" onclick="cancelAdminBooking('+b.id+')">Отменить запись</button></div>';}
+function canBookWithoutTag(p){const key=v=>String(v||'').trim().normalize('NFKC').toLocaleLowerCase('ru');return !!me.is_staff&&!!key(p.organizer)&&key(me.game_nickname)===key(p.organizer);}
+function staffBookingForm(p){if(!me.is_staff||p.status!=='open'||new Date(p.start_at)<=new Date())return '';const id=Number(p.id),optional=canBookWithoutTag(p);return '<div class="rules-box"><h3>Добавить игрока</h3><p class="muted">'+(optional?'Организатор может добавить игрока без тега. При совпадении ников укажи точный тег.':'Укажи игровой ник и тег. Без тега может записывать только организатор этой пати.')+'</p><input id="staffNick'+id+'" maxlength="80" placeholder="Игровой ник (обязательно)" required><input id="staffTag'+id+'" maxlength="80" placeholder="'+(optional?'Тег (необязательно)':'Тег (обязательно)')+'"'+(optional?'':' required')+'><label class="check"><input type="checkbox" id="staffApproved'+id+'">Игрок согласен участвовать, правила и рубины проверены (если требуются).</label><button onclick="staffBook('+id+')">Добавить в список</button></div>';}
+function staffBook(id){const nick=val('staffNick'+id).trim(),tag=val('staffTag'+id).trim();if(!nick)return notify('Укажи игровой ник');if($('staffTag'+id)?.required&&!tag)return notify('Укажи игровой тег');if(!$('staffApproved'+id)?.checked)return notify('Подтверди согласие и проверку');return act('parties/staff-book',{party_id:id,game_nickname:nick,game_tag:tag,approved:true},'Игрок добавлен в список');}
+function adminBookingMarkup(b,p){const admin=me.is_owner||me.role==='admin',active=new Date(p.start_at)>new Date()&&['open','closed'].includes(p.status),paid=Number(p.reward)>0;let html='<div class="line"><b>'+publicPlayerLink(b.public_player_id,b.avatar_url,b.game_nickname)+'</b><p>'+esc(statusText(b.status))+'</p>';if(admin&&active&&['booked','reserve'].includes(b.status)){if(paid){html+='<p>'+(b.ruby_photo?'Скриншот загружен':'Ожидает скриншот')+'</p>';if(b.ruby_photo)html+='<button class="secondary" onclick="viewRubyPhoto('+b.id+')">Посмотреть скриншот</button><div id="rubyPreview'+b.id+'"></div><button class="secondary" onclick="rejectRubyPhoto('+b.id+')">Запросить новый скриншот</button>';}if(b.status==='booked'&&(!paid||b.ruby_photo))html+='<button onclick="approveBooking('+b.id+')">Подтвердить запись</button>';}if(admin&&b.ruby_photo&&b.status==='confirmed')html+='<button class="secondary" onclick="viewRubyPhoto('+b.id+')">Посмотреть скриншот</button><div id="rubyPreview'+b.id+'"></div>';return html+'<button class="danger" onclick="cancelAdminBooking('+b.id+')">Отменить запись</button></div>';}
 
 
 // ГОЛОСОВАНИЯ
@@ -1412,25 +1400,24 @@ option_id:option
 
 // УЧАСТНИКИ
 
-async function renderMembers(){
-
-const d=await api('members');
-
-return '<h2>👥 Участники сообщества</h2>'+
-
-'<p>Игроков: '+d.members.length+'</p>'+
-
-(d.members.length?d.members.map(m=>card(
-
-'<h3 class="league-person">'+leagueAvatar(m.avatar_url,m.game_nickname)+esc(m.game_nickname)+'</h3>'+
-
-(m.club_member?'<span class="tag">Участник клуба</span>':'')+
-
-'<p class="green">Профиль зарегистрирован</p>'
-
-)).join(''):empty('Пока нет верифицированных игроков.'));
-
+let publicPlayerId=0,publicPlayerBack='members',publicPlayerBackMode='upcoming';
+function publicPlayerLink(id,avatar,name){
+ const label=leagueAvatar(avatar,name)+esc(name||'Игрок');
+ const n=Number(id);return Number.isSafeInteger(n)&&n>0?'<button type="button" class="player-open" onclick="openPublicPlayer('+n+')" aria-label="Открыть профиль: '+esc(name||'Игрок')+'">'+label+'<span class="player-chevron" aria-hidden="true">›</span></button>':label;
 }
+function openPublicPlayer(id){if(page!=='player-public'){publicPlayerBack=page;publicPlayerBackMode=eventMode;}publicPlayerId=id;return show('player-public');}
+async function backFromPublicPlayer(){await show(publicPlayerBack||'members');if(['events','records'].includes(publicPlayerBack)&&publicPlayerBackMode==='detail')await eventTab('detail');}
+async function renderPublicPlayer(){
+ const d=await api('player-profile',{id:publicPlayerId}),p=d.player;
+ const stats=(value,label)=>'<div><b>'+Number(value||0)+'</b><small>'+label+'</small></div>';
+ const awards=d.awards.map(a=>'<details class="award-tile earned"><summary>'+goldIcon(a.icon)+'<b>'+esc(a.title)+'</b></summary><p>'+esc(a.description||'Награда получена')+'</p></details>').join('');
+ return '<button class="secondary" onclick="backFromPublicPlayer()">← Назад</button>'+card('<div class="public-player-header">'+leagueAvatar(p.avatar_url,p.game_nickname)+'<div><h2>'+esc(p.game_nickname)+'</h2><p class="muted">Тег: '+esc(p.game_tag)+'</p><p>'+(p.club_member?'Участник клуба':'Участник сообщества')+'</p><p class="'+(p.verified?'green':'muted')+'">'+(p.verified?'✓ Верифицированный игрок':'Профиль не верифицирован')+'</p></div></div><div class="public-player-stats">'+stats(d.visits,'Пати')+stats(d.campfires,'Костры')+stats(d.awards.length,'Награды')+'</div>')+card('<h3>Полученные награды ('+d.awards.length+')</h3>'+(awards?'<div class="public-award-grid">'+awards+'</div>':'<p class="muted">Пока нет полученных наград.</p>'));
+}
+
+let publicMembers=[];
+function membersMarkup(rows){return rows.length?rows.map(m=>card('<h3 class="league-person">'+publicPlayerLink(m.id,m.avatar_url,m.game_nickname)+'</h3>'+(m.club_member?'<span class="tag">Участник клуба</span>':'')+'<p class="muted">'+(m.verification_status==='approved'?'✓ Верифицированный игрок':'Профиль зарегистрирован')+'</p>')).join(''):empty('Игроки не найдены.');}
+function filterMembers(){const q=val('membersSearch').trim().toLocaleLowerCase('ru');$('membersList').innerHTML=membersMarkup(publicMembers.filter(m=>String(m.game_nickname||'').toLocaleLowerCase('ru').includes(q)));}
+async function renderMembers(){const d=await api('members');publicMembers=d.members;return '<h2>👥 Участники сообщества</h2><p>Игроков: '+d.members.length+' · Нажми на ник, чтобы открыть профиль и награды.</p><input id="membersSearch" placeholder="Поиск по игровому нику" oninput="filterMembers()"><div id="membersList">'+membersMarkup(publicMembers)+'</div>';}
 
 // МОЙ КЛУБ
 
@@ -1486,9 +1473,7 @@ html+=card('<h3>Топ-5 игроков</h3>'+
 
 '<div class="line">'+
 
-(i<3?goldIcon('medal'):'')+' '+(i+1)+'. '+leagueAvatar(r.avatar_url,r.game_nickname)+
-
-esc(r.game_nickname || 'Игрок')+
+(i<3?goldIcon('medal'):'')+' '+(i+1)+'. '+publicPlayerLink(r.id,r.avatar_url,r.game_nickname)+
 
 ' — <b>'+r.points+'</b></div>'
 
@@ -1498,7 +1483,7 @@ html+=card('<h3>Необходимо подтянуть активность</h3
 
 (d.behind.length?d.behind.map(r=>
 
-'<div class="line">'+leagueAvatar(r.avatar_url,r.game_nickname)+esc(r.game_nickname || 'Игрок')+
+'<div class="line">'+publicPlayerLink(r.id,r.avatar_url,r.game_nickname)+
 
 '<p>Баллы: '+r.points+' / '+r.target_points+
 
@@ -1936,15 +1921,20 @@ function saveChat(id){const p='chat'+id;act('admin/chats/save',{id,title:val(p+'
 function deleteItem(kind,id){if(confirm('Удалить?'))act('admin/'+kind+'/delete',{id});}
 
 let logRows=[],logLimit=10;
-const logNames={'attendance':'Отметка посещения пати','award-grant':'Выдача или отзыв награды','player-delete':'Удаление игрока','player-block':'Блокировка игрока','player-unblock':'Разблокировка игрока','account-delete':'Удаление регистрации','poll/delete':'Удаление голосования','party/create':'Создание пати','party/edit':'Редактирование пати','party/status':'Изменение статуса пати','booking/cancel':'Отмена записи','team/save':'Изменение роли','chats/save':'Сохранение чата','chats/delete':'Удаление чата','campfires/save':'Сохранение костра','campfires/cancel':'Отмена костра','rules/save':'Изменение правил','verify':'Проверка игрока','club-member':'Изменение членства','news/create':'Публикация новости','news/delete':'Удаление новости','poll/create':'Создание голосования','poll/close':'Закрытие голосования','rating/save':'Обновление рейтинга'};
+const logNames={'attendance':'Отметка посещения пати','award-grant':'Выдача или отзыв награды','player-delete':'Удаление игрока','player-block':'Блокировка игрока','player-unblock':'Разблокировка игрока','account-delete':'Удаление регистрации','poll/delete':'Удаление голосования','party/create':'Создание пати','party/edit':'Редактирование пати','party/status':'Изменение статуса пати','booking/cancel':'Отмена записи','booking/staff-add':'Ручная запись игрока','team/save':'Изменение роли','chats/save':'Сохранение чата','chats/delete':'Удаление чата','campfires/save':'Сохранение костра','campfires/cancel':'Отмена костра','rules/save':'Изменение правил','verify':'Проверка игрока','club-member':'Изменение членства','news/create':'Публикация новости','news/delete':'Удаление новости','poll/create':'Создание голосования','poll/close':'Закрытие голосования','rating/save':'Обновление рейтинга'};
 function logDate(x){return new Date(String(x).replace(' ','T')+(/Z$|[+-]\d\d:\d\d$/.test(x)?'':'Z'));}
 function logDay(x){return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'}).format(logDate(x));}
 function logPanel(rows){logRows=rows;logLimit=10;return '<label>Помощник</label><select id="logWho" onchange="filterLogs()"><option value="">Все</option>'+[...new Set(rows.map(x=>x.game_nickname||'Игрок'))].map(x=>'<option>'+esc(x)+'</option>').join('')+'</select><label>Дата</label><input id="logDate" type="date" onchange="filterLogs()"><label>Действие</label><select id="logType" onchange="filterLogs()"><option value="">Все</option>'+[...new Set(rows.map(x=>x.action))].map(x=>'<option value="'+esc(x)+'">'+esc(logNames[x]||'Другое действие')+'</option>').join('')+'</select><div id="logList">'+logMarkup(rows)+'</div>';}
 function logMarkup(rows){let day='';return rows.slice(0,logLimit).map(x=>{let d={};try{d=JSON.parse(x.details)||{}}catch{}const date=logDay(x.created_at);let heading=day!==date?'<h4>'+esc(date.split('-').reverse().join('.'))+'</h4>':'';day=date;let detail=d.title||x.party_title|| (d.id?'№ '+d.id:'');if(d.status)detail+=' · '+statusText(d.status);if(d.start_at)detail+=' · '+dateText(d.start_at);return heading+'<div class="line"><b>'+esc(x.game_nickname||'Игрок')+'</b><p>'+esc(logNames[x.action]||'Другое действие')+(detail?' — '+esc(detail):'')+'</p><small>'+esc(new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',hour:'2-digit',minute:'2-digit'}).format(logDate(x.created_at)))+' МСК</small></div>';}).join('')+(rows.length>logLimit?'<button onclick="logLimit+=10;filterLogs(false)">Показать ещё</button>':'')||'<p>Нет действий.</p>';}
 function filterLogs(reset=true){if(reset)logLimit=10;const who=val('logWho'),date=val('logDate'),type=val('logType');$('logList').innerHTML=logMarkup(logRows.filter(x=>(!who||(x.game_nickname||'Игрок')===who)&&(!date||logDay(x.created_at)===date)&&(!type||x.action===type)));}
 
-async function extraAdmin(){const c=await api('admin/chats');let out=card('<h3>Чаты</h3><details><summary>Добавить чат</summary>'+chatForm()+'</details>'+c.chats.map(x=>'<details><summary>'+esc(x.title)+'</summary>'+chatForm(x)+'</details>').join(''));if(me.is_owner){const [t,l]=await Promise.all([api('admin/team'),api('admin/logs')]);out+=card('<h3>Команда</h3><p><b>'+esc(me.game_nickname||me.first_name)+'</b> · Владелец</p><p class="muted">Назначить помощника можно после его регистрации в приложении.</p>'+t.users.filter(u=>u.id!==me.id).map(u=>'<div class="line">'+esc(u.game_nickname||u.first_name)+'<select id="role'+u.id+'">'+['user','admin','moderator'].map(r=>'<option '+(r===u.role?'selected':'')+' value="'+r+'">'+({user:'Игрок',admin:'Администратор',moderator:'Модератор'}[r])+'</option>').join('')+'</select><button onclick="act(\'admin/team/save\',{id:'+u.id+',role:val(\'role'+u.id+'\')})">Сохранить роль</button></div>').join(''))+card('<h3>Журнал действий</h3>'+logPanel(l.logs));}return out;}
-function partyEdit(p,bookings){const k='edit'+p.id;const dt=new Date(new Date(p.start_at).getTime()+10800000).toISOString().slice(0,16);return '<details><summary>Редактировать</summary>'+field(k+'title','Название',p.title)+field(k+'date','Дата МСК',dt,'datetime-local')+field(k+'org','Организатор',p.organizer)+field(k+'reward','Рубины',p.reward,'number')+field(k+'cap','Места',p.capacity,'number')+field(k+'desc','Описание',p.description)+'<button onclick="editParty('+p.id+')">Сохранить</button></details><details><summary>Записи игроков</summary>'+bookings.filter(b=>Number(b.party_id)===Number(p.id)).map(b=>adminBookingMarkup(b,p)).join('')+'</details>';}
+let teamCandidates=[];
+const teamRoleLabels={user:'Игрок',admin:'Администратор',moderator:'Модератор'};
+function teamRoleRow(u){const same=String(u.game_nickname||u.first_name||'').trim().toLocaleLowerCase('ru')===String(me.game_nickname||me.first_name||'').trim().toLocaleLowerCase('ru');return '<div class="line"><b>'+esc(u.game_nickname||u.first_name||'Игрок')+'</b><small>'+esc(teamRoleLabels[u.role]||'Игрок')+(same?' · Возможный дубликат, ID '+Number(u.id):'')+'</small><select id="role'+u.id+'">'+['user','admin','moderator'].map(r=>'<option '+(r===u.role?'selected':'')+' value="'+r+'">'+teamRoleLabels[r]+'</option>').join('')+'</select><button onclick="act(\'admin/team/save\',{id:'+u.id+',role:val(\'role'+u.id+'\')})">Сохранить роль</button></div>';}
+function filterTeam(){const q=val('teamSearch').trim().toLocaleLowerCase('ru'),box=$('teamMatches');if(!box)return;box.innerHTML=!q?'<p class="muted">Введи ник или тег помощника.</p>':teamCandidates.filter(u=>[u.game_nickname,u.first_name,u.game_tag].some(x=>String(x||'').toLocaleLowerCase('ru').includes(q))).slice(0,12).map(teamRoleRow).join('')||'<p>Никого не найдено.</p>';}
+async function extraAdmin(){const c=await api('admin/chats');let out=card('<h3>Чаты</h3><details><summary>Добавить чат</summary>'+chatForm()+'</details>'+c.chats.map(x=>'<details><summary>'+esc(x.title)+'</summary>'+chatForm(x)+'</details>').join(''));if(me.is_owner){const [t,l]=await Promise.all([api('admin/team'),api('admin/logs')]);const users=t.users.filter(u=>Number(u.id)!==Number(me.id));teamCandidates=users.filter(u=>!['admin','moderator'].includes(u.role));out+=card('<h3>Команда</h3><p><b>'+esc(me.game_nickname||me.first_name)+'</b> · Владелец</p>'+ (users.filter(u=>['admin','moderator'].includes(u.role)).map(teamRoleRow).join('')||'<p>Помощников пока нет.</p>')+'<details><summary>＋ Назначить помощника</summary><input id="teamSearch" placeholder="Поиск по нику или тегу" oninput="filterTeam()"><div id="teamMatches"><p class="muted">Введи ник или тег помощника.</p></div></details>')+card('<h3>Журнал действий</h3>'+logPanel(l.logs));}return out;}
+
+function partyEdit(p,bookings){const k='edit'+p.id;const dt=new Date(new Date(p.start_at).getTime()+10800000).toISOString().slice(0,16);return '<details><summary>Редактировать</summary>'+field(k+'title','Название',p.title)+field(k+'date','Дата МСК',dt,'datetime-local')+field(k+'org','Организатор',p.organizer)+field(k+'reward','Рубины',p.reward,'number')+field(k+'cap','Места',p.capacity,'number')+field(k+'desc','Описание',p.description)+'<button onclick="editParty('+p.id+')">Сохранить</button></details><details><summary>Записи игроков</summary>'+staffBookingForm(p)+bookings.filter(b=>Number(b.party_id)===Number(p.id)).map(b=>adminBookingMarkup(b,p)).join('')+'</details>';}
 function editParty(id){const k='edit'+id;act('admin/party/edit',{party_id:id,title:val(k+'title'),start_at:moscowInput(val(k+'date')),organizer:val(k+'org'),reward:Number(val(k+'reward')),capacity:Number(val(k+'cap')),description:val(k+'desc')});}
 function cancelAdminBooking(id){if(confirm('Отменить запись игрока?'))act('admin/booking/cancel',{booking_id:id});}
 function partyCreateForm(events){
@@ -1970,7 +1960,7 @@ return card(
 
 '<input type="number" min="0" id="partyReward" value="0">'+
 
-'<label>Количество мест</label>'+
+'<label>Количество мест (включая организатора, если он участвует)</label>'+
 
 '<input type="number" min="1" max="500" id="partyCapacity" value="23">'+
 
@@ -2009,7 +1999,7 @@ function partyAttendanceMarkup(id, name, attendance, bookingStatus, editable){
 function partyAttendanceRow(b,p){
   const id=Number(b.id);
   const editable=(me.is_owner||me.role==='admin')&&['booked','confirmed'].includes(b.status)&&p.status!=='cancelled'&&new Date(p.start_at)<=new Date();
-  return '<div class="attendance-row" id="attendance-'+id+'" data-name="'+esc(b.game_nickname)+'" data-booking-status="'+esc(b.status)+'">'+partyAttendanceMarkup(id,b.game_nickname,b.attendance,b.status,editable)+'</div>';
+  return '<div class="attendance-row" id="attendance-'+id+'" data-name="'+esc(b.game_nickname)+'" data-booking-status="'+esc(b.status)+'">'+(b.public_player_id?'<button class="secondary" onclick="openPublicPlayer('+Number(b.public_player_id)+')">Профиль игрока</button>':'')+partyAttendanceMarkup(id,b.game_nickname,b.attendance,b.status,editable)+'</div>';
 }
 async function markPartyAttendance(button,id,status){
   const row=button.closest('.attendance-row');
@@ -2024,6 +2014,62 @@ async function markPartyAttendance(button,id,status){
   finally{delete row.dataset.saving;row.querySelectorAll('button').forEach(b=>b.disabled=false);}
 }
 
+// v6.9 — свежий список пати для Telegram, без изменения записей.
+function telegramRosterButton(p){
+ if(!me?.is_staff||!['open','closed'].includes(p.status))return '';
+ return '<div class="telegram-roster-export"><button class="secondary" onclick="exportTelegramRoster(this,'+Number(p.id)+')">📋 Скопировать список для Telegram</button><div class="roster-export-result" hidden></div></div>';
+}
+function telegramRosterText(p,bookings){
+ const cleanLine=v=>String(v??'').replace(/[\r\n\t]+/g,' ').trim();
+ const entries=bookings.filter(b=>Number(b.party_id)===Number(p.id));
+ const main=entries.filter(b=>['booked','confirmed'].includes(b.status));
+ const reserve=entries.filter(b=>b.status==='reserve');
+ const free=Math.max(0,Number(p.capacity)-main.length);
+ const numbered=list=>list.map((b,i)=>(i+1)+'. '+(cleanLine(b.game_nickname)||'Игрок')).join('\n')||'Пока пусто';
+ const lines=['✨ '+(cleanLine(p.title)||'Пати'),'📅 '+dateText(p.start_at),'👑 Организатор: '+(cleanLine(p.organizer)||'Уточняется'),'💎 Вход: '+cleanLine(p.reward)+' рубинов','', '📋 Основной список ('+main.length+'/'+p.capacity+'):',numbered(main),'','⏳ Резерв ('+reserve.length+'):',numbered(reserve),'','🔥 Свободных мест: '+free];
+ if(p.status==='open'&&new Date(p.start_at)>new Date())lines.push(free?'Успейте записаться!':'Основной список заполнен. Можно записаться в резерв.');
+ else lines.push('Запись закрыта.');
+ lines.push('','📲 Приложение «Своя лига»:','Telegram: https://t.me/SvoyaLigaSundayBot','Safari: https://svoya-liga.sundaycityclub.workers.dev');
+ return lines.join('\n');
+}
+async function freshTelegramRoster(id){
+ const d=await api('parties',{admin:true});
+ const p=d.parties.find(p=>Number(p.id)===Number(id));
+ if(!p||!['open','closed'].includes(p.status))throw new Error('Пати больше не доступно для экспорта. Обнови страницу.');
+ return telegramRosterText(p,d.bookings);
+}
+function showTelegramRosterPreview(box,text,copied){
+ box.hidden=false;
+ box.innerHTML='<p class="muted">'+(copied?'Список скопирован. Вставь его в Telegram.':'Список готов. Нажми «Копировать текст» или выдели его вручную.')+'</p><textarea readonly rows="8" aria-label="Готовый пост для Telegram"></textarea><button class="secondary" onclick="copyTelegramRosterPreview(this)">Копировать текст</button>';
+ box.querySelector('textarea').value=text;
+}
+async function copyTelegramRosterPreview(button){
+ const area=button.parentElement.querySelector('textarea');
+ if(!area)return;
+ try{await navigator.clipboard.writeText(area.value);notify('Список скопирован 💗');return;}catch(e){}
+ area.focus();area.select();area.setSelectionRange(0,area.value.length);
+ try{if(document.execCommand('copy')){notify('Список скопирован 💗');return;}}catch(e){}
+ notify('Текст выделен — нажми «Скопировать» в меню телефона.');
+}
+async function exportTelegramRoster(button,id){
+ if(!me?.is_staff||button.disabled)return;
+ const box=button.parentElement.querySelector('.roster-export-result');
+ if(!box)return;
+ button.disabled=true;button.textContent='Обновляю список…';box.hidden=true;
+ try{
+  const pending=freshTelegramRoster(id);
+  let copied=false;
+  // ClipboardItem с обещанием сохраняет пользовательский жест в Safari.
+  if(typeof ClipboardItem==='function'&&navigator.clipboard?.write){
+   try{await navigator.clipboard.write([new ClipboardItem({'text/plain':pending.then(text=>new Blob([text],{type:'text/plain'}))})]);copied=true;}catch(e){}
+  }
+  const text=await pending;
+  if(!copied){try{await navigator.clipboard.writeText(text);copied=true;}catch(e){}}
+  showTelegramRosterPreview(box,text,copied);
+  if(copied)notify('Актуальный список скопирован 💗');
+ }catch(e){notify(e.message||'Не удалось получить список.');}
+ finally{button.disabled=false;button.textContent='📋 Скопировать список для Telegram';}
+}
 function partyManagement(events){const active=p=>new Date(p.start_at).getTime()>Date.now()&&!['completed','cancelled'].includes(p.status);const render=p=>
 
 '<div class="line"><b>'+esc(p.title)+'</b>'+
@@ -2042,7 +2088,7 @@ esc(statusText(s))+'</option>'
 
 ).join('')+'</select>'+
 
-'<button class="secondary" onclick="changeParty('+p.id+')">Изменить статус</button>'+partyEdit(p,events.bookings)+'</div>'
+'<button class="secondary" onclick="changeParty('+p.id+')">Изменить статус</button>'+telegramRosterButton(p)+partyEdit(p,events.bookings)+'</div>'
 
 ;return card('<h3>Управление пати</h3>'+(events.parties.filter(active).map(render).join('')||'<p>Нет актуальных пати.</p>'))+card('<h3>Архив пати</h3>'+(events.parties.filter(p=>!active(p)).map(p=>'<div class="line"><b>'+esc(p.title)+'</b><p>'+esc(dateText(p.start_at))+'</p><details><summary>Список участников</summary>'+ (events.bookings.filter(b=>Number(b.party_id)===Number(p.id)).map(b=>partyAttendanceRow(b,p)).join('')||'<p>Нет записей.</p>')+'</details></div>').join('')||'<p>Архив пуст.</p>'));
 }
