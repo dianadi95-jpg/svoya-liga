@@ -100,7 +100,7 @@ async function webAuth(path,request,db,body){
   if(!await webLimit(db,request,kind,email))return webFail('Слишком много попыток. Попробуйте позже.',429);
   const account=await db.prepare('SELECT a.*,u.role FROM web_accounts a JOIN users u ON u.id=a.user_id WHERE a.email=? COLLATE NOCASE').bind(email).first();
   if(kind==='register'){
-    const nick=clean(body.game_nickname,80),tag=clean(body.game_tag,80).toUpperCase();if(!nick||!tag)return webFail('Укажите игровой ник и тег');
+    const nick=clean(body.game_nickname,80),tag=clean(body.game_tag,80).toUpperCase();if(!nick||!tag||tag.startsWith('@GUEST:'))return webFail('Укажите игровой ник и тег');
     if(account||await db.prepare('SELECT 1 FROM users WHERE game_tag=? COLLATE NOCASE').bind(tag).first())return webFail('Email или игровой тег уже используются. Войдите в существующий аккаунт или обратитесь к администрации.',409);
     const c=await webCredentials(),id='web:'+webSecret(),now=webNow();
     try{await db.batch([db.prepare(`INSERT INTO users(telegram_id,first_name,game_nickname,game_tag,verification_status,role,club_member) VALUES(?,?,?,?,'pending','user',0)`).bind(id,nick,nick,tag),db.prepare('INSERT INTO web_accounts(user_id,email,password_hash,recovery_hash,created_at) SELECT id,?,?,?,? FROM users WHERE telegram_id=?').bind(email,c.pwHash,c.recHash,now,id),db.prepare('INSERT INTO web_sessions(token_hash,user_id,expires_at) SELECT ?,id,? FROM users WHERE telegram_id=?').bind(c.sessionHash,now+WEB_LIFETIME,id)]);}catch(e){if(/unique|constraint/i.test(e.message))return webFail('Email или тег уже используются',409);throw e;}
@@ -134,7 +134,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "6.5"
+          version: "6.8"
         });
       }
 
@@ -220,6 +220,7 @@ export default {
       }
 
 
+      const nickKey = value => String(value||'').trim().normalize('NFKC').toLocaleLowerCase('ru');
       const log = (action, details) => run("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,action,JSON.stringify(details));
       // An identity-verified, unblocked account can claim its matching unbound roster tag.
       const syncRoster = async (id) => {
@@ -240,6 +241,7 @@ export default {
       };
       const catalog = async () => (await all(`SELECT a.*,s.value AS rule_json FROM awards a LEFT JOIN settings s ON s.key='award_rule:'||a.id WHERE a.active=1 ORDER BY a.id`)).map(a=>({...a,rule:ruleFor(a)}));
       const awardsFor = async tag => {
+        if(String(tag||'').startsWith('@GUEST:'))return [];
         const rows=await catalog();
         const u=tag?await first("SELECT id FROM users WHERE game_tag=? COLLATE NOCASE AND verification_status='approved'",tag):null;
         const partyCount=tag?Number((await first(`SELECT COUNT(DISTINCT b.party_id) AS n FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE AND a.status='present'`,tag)).n):0;
@@ -374,12 +376,12 @@ export default {
 
       if (path === "/api/admin/team") {
         if (!owner) return fail("Только владелец",403);
-        return ok({users:await all("SELECT id,game_nickname,first_name,role FROM users ORDER BY id")});
+        return ok({users:await all("SELECT id,game_nickname,first_name,game_tag,role FROM users WHERE id!=? AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=users.id) ORDER BY game_nickname,first_name,id",me.id)});
       }
       if (path === "/api/admin/team/save") {
         if (!owner) return fail("Только владелец",403);
         const id=Number(body.id), role=body.role;
-        if(id===me.id || !["user","admin","moderator"].includes(role)) return fail("Недопустимая роль");
+        if(Number(id)===Number(me.id) || !["user","admin","moderator"].includes(role)) return fail("Недопустимая роль");
         await db.batch([stmt("UPDATE users SET role=? WHERE id=?",role,id),stmt("INSERT INTO admin_logs(admin_id,action,details) VALUES(?,?,?)",me.id,"team/save",JSON.stringify({id,role}))]);
         return ok({});
       }
@@ -534,7 +536,7 @@ export default {
         const nick = clean(body.game_nickname, 80);
         const tag = clean(body.game_tag, 80).toUpperCase();
 
-        if (!nick || !tag) {
+        if (!nick || !tag || tag.startsWith('@GUEST:')) {
           return fail("Укажите игровой ник и тег");
         }
 
@@ -572,7 +574,7 @@ export default {
         const nick = clean(body.game_nickname, 80);
         const tag = clean(body.game_tag, 80).toUpperCase();
 
-        if (!nick || !tag) {
+        if (!nick || !tag || tag.startsWith('@GUEST:')) {
           return fail("Укажите ник и тег друга");
         }
 
@@ -633,11 +635,12 @@ export default {
 
         const bookings = await all(`
           SELECT b.id, b.party_id, b.game_nickname,
+            (SELECT u.id FROM users u WHERE u.game_tag=b.game_tag COLLATE NOCASE AND ((b.friend_id IS NULL AND u.id=b.user_id) OR u.verification_status='approved') AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id) ORDER BY CASE WHEN u.verification_status='approved' THEN 0 ELSE 1 END,u.id LIMIT 1) AS public_player_id,
             (SELECT u.avatar_url FROM users u WHERE u.game_tag=b.game_tag COLLATE NOCASE AND ((b.friend_id IS NULL AND u.id=b.user_id) OR u.verification_status='approved')) AS avatar_url,
             b.status, b.confirmed_at, CASE WHEN (b.user_id=? OR ?=1) AND EXISTS(SELECT 1 FROM booking_ruby_photos rp WHERE rp.booking_id=b.id AND rp.booking_created_at=b.created_at) THEN 1 ELSE 0 END AS ruby_photo, (SELECT a.status FROM party_attendance a WHERE a.booking_id=b.id) AS attendance,
-            CASE WHEN b.user_id = ?
+            CASE WHEN b.user_id = ? AND (b.friend_id IS NOT NULL OR EXISTS(SELECT 1 FROM users own WHERE own.id=b.user_id AND own.game_tag=b.game_tag COLLATE NOCASE))
               THEN 1 ELSE 0 END AS mine,
-            CASE WHEN b.user_id = ?
+            CASE WHEN b.user_id = ? AND (b.friend_id IS NOT NULL OR EXISTS(SELECT 1 FROM users own WHERE own.id=b.user_id AND own.game_tag=b.game_tag COLLATE NOCASE))
               THEN COALESCE(b.friend_id, 0)
               ELSE NULL END AS my_player_id
           FROM bookings b
@@ -672,6 +675,38 @@ export default {
           bookings:bookings.filter(b=>parties.some(p=>p.id===b.party_id)),
           blockedPlayers:blockedPlayers.filter(b=>parties.some(p=>p.id===b.party_id))
         });
+      }
+
+      if (path === "/api/parties/staff-book") {
+        if(!admin&&!moderator)return fail('Только организаторы',403);
+        const partyId=Number(body.party_id),nick=clean(body.game_nickname,80),tagInput=clean(body.game_tag,80).toUpperCase();
+        if(!Number.isSafeInteger(partyId)||!nick||tagInput.startsWith('@GUEST:'))return fail('Укажите игровой ник');
+        if(body.approved!==true)return fail('Подтвердите согласие игрока и проверку рубинов');
+        const party=await first('SELECT * FROM parties WHERE id=?',partyId);
+        if(!party||party.status!=='open'||Date.parse(party.start_at)<=Date.now())return fail('Запись закрыта');
+        const isPartyOrganizer=!!nickKey(party.organizer)&&nickKey(me.game_nickname)===nickKey(party.organizer);
+        if(!tagInput&&!isPartyOrganizer)return fail('Без тега может записывать только организатор этой пати. Укажите ник и тег игрока.',403);
+        const users=await all(`SELECT u.id,u.game_nickname,u.game_tag,EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id) AS hidden FROM users u WHERE trim(COALESCE(u.game_tag,''))<>'' AND trim(COALESCE(u.game_nickname,''))<>''`);
+        const matches=users.filter(u=>tagInput?String(u.game_tag).toUpperCase()===tagInput:nickKey(u.game_nickname)===nickKey(nick));
+        if(matches.length>1)return fail('Найдено несколько игроков. Укажите точный тег.');
+        const target=matches[0];
+        if(target?.hidden)return fail('Аккаунт заблокирован',403);
+        if(target&&tagInput&&nickKey(target.game_nickname)!==nickKey(nick))return fail('Ник не совпадает с аккаунтом по этому тегу');
+        const canonical=target?.game_nickname||nick;
+        const tag=target?.game_tag||tagInput||('@GUEST:'+await webHash('guest-nick',nickKey(nick))).toUpperCase();
+        const existing=await all("SELECT id,game_nickname,game_tag FROM bookings WHERE party_id=? AND status!='cancelled'",partyId);
+        if(existing.some(b=>String(b.game_tag).toUpperCase()===String(tag).toUpperCase()||nickKey(b.game_nickname)===nickKey(canonical)))return fail('Игрок уже записан. Проверьте основной список и резерв.');
+        await run(`DELETE FROM booking_ruby_photos WHERE booking_id IN (SELECT id FROM bookings WHERE party_id=? AND game_tag=? COLLATE NOCASE AND status='cancelled')`,partyId,tag);
+        const result=await run(`INSERT INTO bookings(party_id,user_id,friend_id,game_nickname,game_tag,status,rules_accepted_at,rules_version,confirmed_at)
+          SELECT p.id,?,NULL,?,?,CASE WHEN (SELECT COUNT(*) FROM bookings WHERE party_id=p.id AND status IN ('booked','confirmed'))<p.capacity THEN 'confirmed' ELSE 'reserve' END,CURRENT_TIMESTAMP,p.rules_version,
+          CASE WHEN (SELECT COUNT(*) FROM bookings WHERE party_id=p.id AND status IN ('booked','confirmed'))<p.capacity THEN CURRENT_TIMESTAMP ELSE NULL END
+          FROM parties p WHERE p.id=? AND p.status='open' AND julianday(p.start_at)>julianday('now') AND NOT EXISTS(SELECT 1 FROM bookings WHERE party_id=p.id AND game_tag=? COLLATE NOCASE AND status!='cancelled')
+          ON CONFLICT(party_id,game_tag) DO UPDATE SET user_id=excluded.user_id,friend_id=NULL,game_nickname=excluded.game_nickname,status=excluded.status,rules_accepted_at=excluded.rules_accepted_at,rules_version=excluded.rules_version,confirmed_at=excluded.confirmed_at,confirmation_deadline=NULL,created_at=CURRENT_TIMESTAMP WHERE bookings.status='cancelled'`,target?.id||me.id,canonical,tag,partyId,tag);
+        if(!result.meta.changes)return fail('Запись закрыта или игрок уже записан');
+        const booking=await first('SELECT id,status FROM bookings WHERE party_id=? AND game_tag=? COLLATE NOCASE',partyId,tag);
+        await run('INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value','staff_booking:'+booking.id,'1');
+        await log('booking/staff-add',{id:booking.id,party_id:partyId,title:canonical});
+        return ok({booking});
       }
 
       if (path === "/api/parties/book") {
@@ -712,10 +747,13 @@ export default {
           return fail("Проверьте данные игрока");
         }
 
-        if (!player.game_nickname || !player.game_tag) {
-          return fail("Заполните игровой профиль");
+        if (!clean(player.game_nickname,80) || !clean(player.game_tag,80) || clean(player.game_tag,80).toUpperCase().startsWith('@GUEST:')) {
+          return fail("Укажите игровой ник и тег игрока");
         }
 
+        if((admin||moderator)&&!friendId&&nickKey(player.game_nickname)===nickKey(party.organizer))return fail('Организатор вносится в список через управление пати');
+        const guestRows=await all("SELECT game_nickname FROM bookings WHERE party_id=? AND game_tag LIKE '@GUEST:%' AND status!='cancelled'",partyId);
+        if(guestRows.some(b=>nickKey(b.game_nickname)===nickKey(player.game_nickname)))return fail('Этот ник уже внесён организатором. Обратитесь к нему для привязки аккаунта.');
         const existing = await first(`
           SELECT id FROM bookings
           WHERE party_id = ?
@@ -779,6 +817,7 @@ export default {
           WHERE party_id = ? AND game_tag = ?
         `, partyId, player.game_tag);
 
+        await run("DELETE FROM settings WHERE key=?",'staff_booking:'+booking.id);
         return ok({ booking });
       }
 
@@ -794,13 +833,15 @@ export default {
 
         await db.batch([
           stmt('DELETE FROM booking_ruby_photos WHERE booking_id=?',booking.id),
+          stmt('DELETE FROM settings WHERE key=?','staff_booking:'+booking.id),
           stmt(`
             UPDATE bookings SET status = 'cancelled'
             WHERE id = ? AND user_id = ?
           `, booking.id, booking.user_id),
 
           stmt(`
-            UPDATE bookings SET status = 'booked'
+            UPDATE bookings SET status = CASE WHEN EXISTS(SELECT 1 FROM settings s WHERE s.key='staff_booking:'||bookings.id AND s.value='1') THEN 'confirmed' ELSE 'booked' END,
+              confirmed_at=CASE WHEN EXISTS(SELECT 1 FROM settings s WHERE s.key='staff_booking:'||bookings.id AND s.value='1') THEN CURRENT_TIMESTAMP ELSE NULL END
             WHERE id IN (
               SELECT b.id FROM bookings b
               JOIN parties p ON p.id = b.party_id
@@ -908,6 +949,28 @@ export default {
         }
 
         return ok({});
+      }
+
+      if(path==='/api/player-profile') {
+        const id=Number(body.id);
+        if(!Number.isSafeInteger(id)||id<1)return fail('Игрок не найден',404);
+        const p=await first(`SELECT u.id,u.game_nickname,u.game_tag,u.avatar_url,u.verification_status,
+          CASE WHEN u.id=CAST((SELECT value FROM settings WHERE key='owner_user_id') AS INTEGER) OR (u.verification_status='approved' AND EXISTS(SELECT 1 FROM club_roster c WHERE c.active=1 AND c.user_id=u.id AND c.game_tag=u.game_tag COLLATE NOCASE)) THEN 1 ELSE 0 END AS club_member
+          FROM users u WHERE u.id=? AND trim(COALESCE(u.game_tag,''))<>'' AND trim(COALESCE(u.game_nickname,''))<>'' AND NOT EXISTS(SELECT 1 FROM hidden_players h WHERE h.kind='user' AND h.player_id=u.id)`,id);
+        if(!p)return fail('Игрок не найден',404);
+        const verified=p.verification_status==='approved';
+        let awards=[],visits=0,campfires=0;
+        if(verified){
+          awards=await awardsFor(p.game_tag);
+          visits=Number((await first(`SELECT COUNT(DISTINCT b.party_id) AS n FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE AND a.status='present'`,p.game_tag)).n);
+          campfires=Number((await first('SELECT COUNT(*) AS n FROM campfire_attendance WHERE user_id=?',p.id)).n);
+        }else{
+          visits=Number((await first(`SELECT COUNT(DISTINCT b.party_id) AS n FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.user_id=? AND b.friend_id IS NULL AND b.game_tag=? COLLATE NOCASE AND a.status='present'`,p.id,p.game_tag)).n);
+          const grants=await all(`SELECT award_id,granted_at FROM user_awards WHERE user_id=?`,p.id);
+          const revoked=new Set((await all('SELECT award_id FROM award_revocations WHERE game_tag=? COLLATE NOCASE',p.game_tag)).map(x=>x.award_id));
+          awards=(await catalog()).filter(a=>!revoked.has(a.id)&&grants.some(g=>g.award_id===a.id)).map(a=>({...a,earned:1}));
+        }
+        return ok({player:{id:p.id,game_nickname:p.game_nickname,game_tag:p.game_tag,avatar_url:p.avatar_url,club_member:p.club_member,verified},visits,campfires,awards:awards.filter(a=>a.earned).map(a=>({id:a.id,title:a.title,description:a.description,icon:a.icon}))});
       }
 
       // УЧАСТНИКИ
@@ -1077,7 +1140,7 @@ export default {
           await run("UPDATE parties SET title=?,start_at=?,organizer=?,reward=?,capacity=?,description=? WHERE id=?",title,date.toISOString(),clean(body.organizer,150)||me.game_nickname,reward,capacity,clean(body.description,4000),id);
           await log('party/edit',{id});return ok({});
         }
-        await run(`
+        const createdParty=await run(`
           INSERT INTO parties (
             title, start_at, organizer, reward,
             capacity, description, rules, location, status
@@ -1087,6 +1150,11 @@ export default {
            clean(body.description, 4000),
            partyRules,clean(body.organizer,150)||me.game_nickname||me.first_name||"Организатор");
 
+        const organizerName=clean(body.organizer,150)||me.game_nickname||me.first_name||'Организатор';
+        if(me.profile_ready&&nickKey(organizerName)===nickKey(me.game_nickname)){
+          await run(`INSERT INTO bookings(party_id,user_id,friend_id,game_nickname,game_tag,status,rules_accepted_at,rules_version,confirmed_at)
+            SELECT id,?,NULL,?,?,'confirmed',CURRENT_TIMESTAMP,rules_version,CURRENT_TIMESTAMP FROM parties WHERE id=?`,me.id,me.game_nickname,me.game_tag,createdParty.meta.last_row_id);
+        }
         await log('party/create', {title,start_at:date.toISOString()});
         return ok({});
       }
