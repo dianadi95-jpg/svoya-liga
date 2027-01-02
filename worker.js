@@ -134,7 +134,7 @@ export default {
           status: "ok",
           database: Boolean(env.DB),
           bot: Boolean(env.BOT_TOKEN),
-          version: "6.8"
+          version: "6.9"
         });
       }
 
@@ -963,14 +963,14 @@ export default {
         if(verified){
           awards=await awardsFor(p.game_tag);
           visits=Number((await first(`SELECT COUNT(DISTINCT b.party_id) AS n FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.game_tag=? COLLATE NOCASE AND a.status='present'`,p.game_tag)).n);
-          campfires=Number((await first('SELECT COUNT(*) AS n FROM campfire_attendance WHERE user_id=?',p.id)).n);
+          if(Number(p.club_member)===1) campfires=Number((await first('SELECT COUNT(*) AS n FROM campfire_attendance WHERE user_id=?',p.id)).n);
         }else{
           visits=Number((await first(`SELECT COUNT(DISTINCT b.party_id) AS n FROM bookings b JOIN party_attendance a ON a.booking_id=b.id WHERE b.user_id=? AND b.friend_id IS NULL AND b.game_tag=? COLLATE NOCASE AND a.status='present'`,p.id,p.game_tag)).n);
           const grants=await all(`SELECT award_id,granted_at FROM user_awards WHERE user_id=?`,p.id);
           const revoked=new Set((await all('SELECT award_id FROM award_revocations WHERE game_tag=? COLLATE NOCASE',p.game_tag)).map(x=>x.award_id));
           awards=(await catalog()).filter(a=>!revoked.has(a.id)&&grants.some(g=>g.award_id===a.id)).map(a=>({...a,earned:1}));
         }
-        return ok({player:{id:p.id,game_nickname:p.game_nickname,game_tag:p.game_tag,avatar_url:p.avatar_url,club_member:p.club_member,verified},visits,campfires,awards:awards.filter(a=>a.earned).map(a=>({id:a.id,title:a.title,description:a.description,icon:a.icon}))});
+        return ok({player:{id:p.id,game_nickname:p.game_nickname,game_tag:p.game_tag,avatar_url:p.avatar_url,club_member:p.club_member,verified},visits,...(Number(p.club_member)===1?{campfires}:{}),awards:awards.filter(a=>a.earned).map(a=>({id:a.id,title:a.title,description:a.description,icon:a.icon}))});
       }
 
       // УЧАСТНИКИ
